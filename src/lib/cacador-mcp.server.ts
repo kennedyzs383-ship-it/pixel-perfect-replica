@@ -92,6 +92,37 @@ async function getOwnedWhatsAppChannelCredentials(channelId: string, ownerId: st
   return { accessToken: secret, phoneNumberId: channel.phone_number_id, graphVersion };
 }
 
+export async function executeCacadorMcpProposal(proposalId: string, ownerId: string) {
+  const url = process.env.SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRoleKey) throw new Error('A execução segura de propostas MCP não está configurada.');
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const now = new Date().toISOString();
+  const { data: proposal, error } = await admin.from('cacador_mcp_proposals')
+    .update({ status: 'executing', approved_at: now })
+    .eq('id', proposalId).eq('owner_id', ownerId).eq('status', 'pending')
+    .gt('expires_at', now)
+    .select('server_id, tool_name, arguments, channel_id')
+    .maybeSingle();
+  if (error) throw new Error('Não foi possível reservar a proposta para execução.');
+  if (!proposal) throw new Error('Proposta inexistente, expirada, já utilizada ou pertencente a outro proprietário.');
+  try {
+    const result = await callCacadorMcpTool({
+      serverId: proposal.server_id,
+      toolName: proposal.tool_name,
+      ...(proposal.channel_id ? { channelId: proposal.channel_id } : {}),
+      arguments: proposal.arguments,
+    }, { ownerId });
+    await admin.from('cacador_mcp_proposals').update({ status: result.isError ? 'failed' : 'executed', executed_at: new Date().toISOString() })
+      .eq('id', proposalId).eq('owner_id', ownerId).eq('status', 'executing');
+    return result;
+  } catch (error) {
+    await admin.from('cacador_mcp_proposals').update({ status: 'failed', executed_at: new Date().toISOString() })
+      .eq('id', proposalId).eq('owner_id', ownerId).eq('status', 'executing');
+    throw error;
+  }
+}
+
 export async function callCacadorMcpTool(input: unknown, context?: { ownerId?: string }) {
   const data = ToolCallSchema.parse(input);
   if (data.serverId === 'whatsapp-meta') {
