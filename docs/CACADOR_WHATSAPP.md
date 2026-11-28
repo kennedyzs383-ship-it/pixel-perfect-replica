@@ -198,3 +198,15 @@ Esta secção atualiza e prevalece sobre limitações descritas em secções ant
 **Limitação MCP que permanece aberta:** as ferramentas integradas `whatsapp-meta` em `src/lib/cacador-whatsapp-mcp.server.ts` continuam a usar `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_PHONE_NUMBER_ID` globais. A interface MCP ainda não associa uma proposta a um `channel_id` nem passa o contexto autenticado do proprietário até ao executor. Por isso, não declarar envio MCP multi-tenant concluído; não usar estas ferramentas para enviar por canais adicionais. A próxima implementação deve transportar `owner_id` autenticado e `channel_id` da proposta até ao executor, verificar novamente a propriedade/estado no servidor e recuperar o segredo Meta pelo RPC server-only. A aprovação humana continua obrigatória.
 
 **Estado operacional:** as alterações multi-tenant e migrations descritas nesta PR continuam apenas na branch. A validação Supabase foi feita localmente e de forma descartável; esta continuação não aplicou migrations, não alterou secrets, não ativou cron e não fez deploy/merge no projeto remoto. O estado operacional remoto listado em secções históricas não foi revalidado nesta auditoria.
+
+### MCP WhatsApp por canal — implementação na branch (CI pendente)
+
+- O painel MCP carrega os canais ativos visíveis ao proprietário e apresenta um seletor de número Business.
+- Quando o Caçador prepara uma proposta WhatsApp, a interface fixa nela o `channel_id` selecionado. Alterar o seletor depois não muda o canal da proposta já preparada.
+- A execução recebe o identificador do proprietário resolvido no servidor a partir da sessão autenticada; nunca aceita `owner_id` enviado pelo browser.
+- O executor consulta `whatsapp_business_channels` com os três filtros: `channel_id`, `owner_id` autenticado e `status='active'`. Só depois recupera o token Meta pelo RPC server-only `get_whatsapp_business_channel_secret`.
+- Envio de texto, templates, áudio, pedidos de permissão e chamadas usam o token e `phone_number_id` do canal selecionado. A verificação `start_call` continua a ser feita diretamente na Meta antes de iniciar uma chamada.
+- Foram acrescentados testes para garantir que a ferramenta usa o token/número do canal selecionado e que um canal pertencente a outro proprietário é recusado antes de consultar o Vault ou chamar a Meta.
+- Se não existir canal multi-tenant selecionado, permanece o caminho legado de configuração global para compatibilidade. O painel indica quando não existem canais ativos multi-tenant visíveis.
+
+**Estado:** implementação e testes adicionados à branch; o CI do HEAD mais recente ainda está em execução. Não declarar esta etapa aprovada até o job concluir. Não houve chamadas reais à Meta nem uso de credenciais reais.
