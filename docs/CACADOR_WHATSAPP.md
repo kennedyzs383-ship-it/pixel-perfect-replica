@@ -210,3 +210,14 @@ Esta secção atualiza e prevalece sobre limitações descritas em secções ant
 - Se não existir canal multi-tenant selecionado, permanece o caminho legado de configuração global para compatibilidade. O painel indica quando não existem canais ativos multi-tenant visíveis.
 
 **Estado:** implementação e testes adicionados à branch; o CI do HEAD mais recente ainda está em execução. Não declarar esta etapa aprovada até o job concluir. Não houve chamadas reais à Meta nem uso de credenciais reais.
+
+### Propostas MCP persistentes e aprovação no servidor — 28/11/2026
+
+- As propostas geradas pelo cérebro MCP são agora guardadas em `cacador_mcp_proposals`, associadas ao proprietário autenticado, servidor, ferramenta, argumentos e canal WhatsApp selecionado.
+- Para propostas WhatsApp, a criação valida no servidor que o canal está ativo e pertence ao proprietário; o `channel_id` é guardado na base de dados no momento da criação, não acrescentado posteriormente pelo browser.
+- O executor público já não aceita `server_id/tool_name/arguments` arbitrários. Só aceita o ID de uma proposta persistida. O servidor faz claim atómico de uma proposta pendente, não expirada e pertencente ao proprietário, executa os argumentos guardados e marca o resultado. Uma proposta reclamada não pode ser executada novamente.
+- A rejeição também é feita no servidor e só altera propostas pendentes do próprio proprietário.
+- RLS permite ao browser ler apenas as próprias propostas; inserção, alteração, aprovação e conclusão estão reservadas ao service role. A execução manual direta foi bloqueada; o utilizador deve pedir ao cérebro para preparar uma proposta e depois aprová-la.
+- A migration `20261128000600_cacador_mcp_proposals.sql` e os testes pgTAP foram adicionados à branch. O CI para o HEAD atual ainda está em execução.
+
+**Limitações operacionais que permanecem:** não houve chamadas reais à Meta nem testes com tokens/telefones de produção; a configuração do número, permissões de Calling, templates aprovados, webhook, TTS e credenciais por canal têm de ser concluídos e verificados no ambiente do proprietário. Não foram aplicadas migrations remotas, configuradas secrets, ativado cron, feito deploy ou merge.
