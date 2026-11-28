@@ -192,4 +192,21 @@ describe('WhatsApp MCP per-channel credentials', () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain('/987654321098765/calls');
     expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer channel-two-secret-token');
   });
+
+  it('uploads and sends audio with the selected channel token and phone number', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ id: 'channel-two-media' }))
+      .mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid-channel-two-audio' }] }));
+
+    await callWhatsAppMcpTool('send_audio_message', {
+      to: '+244923000000',
+      text: 'Mensagem de voz pelo canal selecionado.',
+    }, channelCredentials);
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/987654321098765/media');
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer channel-two-secret-token');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/987654321098765/messages');
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer channel-two-secret-token');
+  });
+
 });
