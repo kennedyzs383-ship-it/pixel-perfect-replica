@@ -75,7 +75,7 @@ async function getOwnedWhatsAppChannelCredentials(channelId: string, ownerId: st
   const url = process.env.SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION;
-  if (!url || !serviceRoleKey || !graphVersion || !/^v\\d+\\.\\d+$/.test(graphVersion)) {
+  if (!url || !serviceRoleKey || !graphVersion || !/^v\d+\.\d+$/.test(graphVersion)) {
     throw new Error('O executor MCP por canal não está configurado no servidor.');
   }
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
