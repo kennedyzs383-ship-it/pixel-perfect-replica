@@ -95,10 +95,16 @@ async function getOwnedWhatsAppChannelCredentials(channelId: string, ownerId: st
 export async function callCacadorMcpTool(input: unknown, context?: { ownerId?: string }) {
   const data = ToolCallSchema.parse(input);
   if (data.serverId === 'whatsapp-meta') {
-    if (data.channelId && !context?.ownerId) throw new Error('Não foi possível identificar o proprietário autenticado do canal.');
-    const credentials = data.channelId
-      ? await getOwnedWhatsAppChannelCredentials(data.channelId, context!.ownerId!)
-      : undefined;
+    if (!context?.ownerId) throw new Error('É necessário identificar o proprietário autenticado antes de usar o WhatsApp MCP.');
+    let credentials: WhatsAppChannelCredentials | undefined;
+    if (data.channelId) {
+      credentials = await getOwnedWhatsAppChannelCredentials(data.channelId, context.ownerId);
+    } else {
+      const legacyOwnerId = process.env.WHATSAPP_OWNER_ID;
+      if (!legacyOwnerId || context.ownerId !== legacyOwnerId) {
+        throw new Error('Seleciona um canal WhatsApp Business teu; o número legado não está autorizado para este proprietário.');
+      }
+    }
     return callWhatsAppMcpTool(data.toolName, data.arguments, credentials);
   }
   const server = configuredServers().find(item => item.id === data.serverId);
