@@ -33,7 +33,10 @@ const SendTemplateSchema = z.object({
   body_parameters: z.array(z.string().trim().max(1024)).max(10).optional(),
 });
 
-function config() {
+export type WhatsAppChannelCredentials = { accessToken: string; phoneNumberId: string; graphVersion: string };
+
+function config(channelCredentials?: WhatsAppChannelCredentials) {
+  if (channelCredentials) return channelCredentials;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION;
@@ -122,8 +125,8 @@ export function listWhatsAppMcpTools() {
   ];
 }
 
-async function graphRequest(path: string, init: RequestInit = {}) {
-  const { accessToken, graphVersion } = config();
+async function graphRequest(path: string, init: RequestInit = {}, channelCredentials?: WhatsAppChannelCredentials) {
+  const { accessToken, graphVersion } = config(channelCredentials);
   if (!accessToken || !graphVersion || !/^v\d+\.\d+$/.test(graphVersion)) {
     throw new Error('WhatsApp MCP não configurado: define WHATSAPP_ACCESS_TOKEN e WHATSAPP_GRAPH_API_VERSION nas secrets do servidor.');
   }
@@ -144,9 +147,9 @@ async function graphRequest(path: string, init: RequestInit = {}) {
   return payload;
 }
 
-export async function callWhatsAppMcpTool(toolName: string, args: Record<string, unknown>) {
+export async function callWhatsAppMcpTool(toolName: string, args: Record<string, unknown>, channelCredentials?: WhatsAppChannelCredentials) {
   if (toolName === 'get_connection_status') {
-    const { accessToken, phoneNumberId, graphVersion } = config();
+    const { accessToken, phoneNumberId, graphVersion } = config(channelCredentials);
     const missing = [
       !accessToken && 'WHATSAPP_ACCESS_TOKEN',
       !phoneNumberId && 'WHATSAPP_PHONE_NUMBER_ID',
@@ -165,26 +168,26 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
   }
 
   if (toolName === 'get_call_settings') {
-    const { phoneNumberId } = config();
+    const { phoneNumberId } = config(channelCredentials);
     if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) throw new Error('Define WHATSAPP_PHONE_NUMBER_ID nas secrets do servidor.');
-    const result = await graphRequest(`${phoneNumberId}/call_settings`, { method: 'GET', headers: { 'Content-Type': 'application/json' } });
+    const result = await graphRequest(`${phoneNumberId}/call_settings`, { method: 'GET', headers: { 'Content-Type': 'application/json' } }, channelCredentials);
     return { isError: false, content: JSON.stringify(result).slice(0, 6000) };
   }
 
   if (toolName === 'get_call_permission_status') {
     const parsed = CallPermissionStatusSchema.safeParse(args);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Número inválido.');
-    const { phoneNumberId } = config();
+    const { phoneNumberId } = config(channelCredentials);
     if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) throw new Error('Define WHATSAPP_PHONE_NUMBER_ID nas secrets do servidor.');
     const userWaId = parsed.data.to.replace(/^\+/, '');
-    const result = await graphRequest(`${phoneNumberId}/call_permissions?user_wa_id=${encodeURIComponent(userWaId)}`, { method: 'GET' });
+    const result = await graphRequest(`${phoneNumberId}/call_permissions?user_wa_id=${encodeURIComponent(userWaId)}`, { method: 'GET' }, channelCredentials);
     return { isError: false, content: JSON.stringify(result).slice(0, 6000) };
   }
 
   if (toolName === 'request_call_permission') {
     const parsed = CallPermissionSchema.safeParse(args);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Argumentos inválidos.');
-    const { phoneNumberId } = config();
+    const { phoneNumberId } = config(channelCredentials);
     if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) throw new Error('Define WHATSAPP_PHONE_NUMBER_ID nas secrets do servidor.');
     const to = parsed.data.to.replace(/^\+/, '');
     const approvedTemplate = process.env.WHATSAPP_CALL_PERMISSION_TEMPLATE_NAME?.trim();
@@ -195,18 +198,18 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
     if (approvedTemplate && (!/^[a-z0-9_]{1,512}$/.test(approvedTemplate) || !/^[a-z]{2}_[A-Z]{2}$/.test(templateLanguage))) {
       throw new Error('O nome ou idioma do template de autorização de chamada está inválido nas secrets do servidor.');
     }
-    const result = await graphRequest(phoneNumberId + '/messages', { method: 'POST', body: JSON.stringify(permissionMessage) });
+    const result = await graphRequest(phoneNumberId + '/messages', { method: 'POST', body: JSON.stringify(permissionMessage) }, channelCredentials);
     return { isError: false, content: `Pedido de autorização de chamada enviado à Meta para ${to}. A chamada não foi iniciada. Aguarda a resposta explícita do cliente. ${result.messages?.[0]?.id ? `ID: ${result.messages[0].id}` : ''}` };
   }
 
   if (toolName === 'manage_voice_call') {
     const parsed = ManageCallSchema.safeParse(args);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Ação de chamada inválida.');
-    const { phoneNumberId } = config();
+    const { phoneNumberId } = config(channelCredentials);
     if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) throw new Error('Define WHATSAPP_PHONE_NUMBER_ID nas secrets do servidor.');
     if (parsed.data.action === 'connect') {
       const to = parsed.data.to!.replace(/^\+/, '');
-      const permission = await graphRequest(`${phoneNumberId}/call_permissions?user_wa_id=${encodeURIComponent(to)}`, { method: 'GET' }) as { permission?: { status?: string }; actions?: Array<{ action_name?: string; can_perform_action?: boolean }> };
+      const permission = await graphRequest(`${phoneNumberId}/call_permissions?user_wa_id=${encodeURIComponent(to)}`, { method: 'GET' }, channelCredentials) as { permission?: { status?: string }; actions?: Array<{ action_name?: string; can_perform_action?: boolean }> };
       const canStart = permission.actions?.some(item => item.action_name === 'start_call' && item.can_perform_action === true);
       if (!canStart) {
         throw new Error('A Meta não confirmou explicitamente a ação start_call para este cliente. Envia primeiro request_call_permission e aguarda a autorização reconhecida pela API.');
@@ -217,14 +220,14 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
     if (parsed.data.call_id) payload.call_id = parsed.data.call_id;
     if (parsed.data.sdp) payload.session = { sdp_type: parsed.data.action === 'connect' ? 'offer' : 'answer', sdp: parsed.data.sdp };
     if (parsed.data.biz_opaque_callback_data) payload.biz_opaque_callback_data = parsed.data.biz_opaque_callback_data;
-    const result = await graphRequest(`${phoneNumberId}/calls`, { method: 'POST', body: JSON.stringify(payload) });
+    const result = await graphRequest(`${phoneNumberId}/calls`, { method: 'POST', body: JSON.stringify(payload) }, channelCredentials);
     return { isError: false, content: JSON.stringify(result).slice(0, 6000) };
   }
 
   if (toolName === 'send_template_message') {
     const parsed = SendTemplateSchema.safeParse(args);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Argumentos do template inválidos.');
-    const { phoneNumberId } = config();
+    const { phoneNumberId } = config(channelCredentials);
     if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) throw new Error('Define WHATSAPP_PHONE_NUMBER_ID nas secrets do servidor.');
     const to = parsed.data.to.replace(/^\+/, '');
     const template: Record<string, unknown> = {
@@ -246,7 +249,7 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
         type: 'template',
         template,
       }),
-    });
+    }, channelCredentials);
     const messageId = result.messages?.[0]?.id;
     return { isError: false, content: messageId ? `Template ${parsed.data.template_name} aceite pela Meta para ${to}. ID: ${messageId}` : 'Pedido de template aceite pela Meta.' };
   }
@@ -254,7 +257,7 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
   if (toolName === 'send_audio_message') {
     const parsed = SendAudioSchema.safeParse(args);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Argumentos de áudio inválidos.');
-    const { accessToken, phoneNumberId, graphVersion } = config();
+    const { accessToken, phoneNumberId, graphVersion } = config(channelCredentials);
     if (!accessToken || !phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId) || !graphVersion || !/^v\d+\.\d+$/.test(graphVersion)) {
       throw new Error('WhatsApp Cloud API não configurada para enviar áudio.');
     }
@@ -285,7 +288,7 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
         type: 'audio',
         audio: { id: upload.id },
       }),
-    });
+    }, channelCredentials);
     const messageId = sent.messages?.[0]?.id;
     return { isError: false, content: messageId ? `Áudio aceite pela Meta para ${to}. ID: ${messageId}` : 'Áudio enviado à API da Meta; não foi devolvido um identificador de mensagem.' };
   }
@@ -293,7 +296,7 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
   if (toolName === 'send_text_message') {
     const parsed = SendTextSchema.safeParse(args);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Argumentos inválidos.');
-    const { phoneNumberId } = config();
+    const { phoneNumberId } = config(channelCredentials);
     if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) {
       throw new Error('Define WHATSAPP_PHONE_NUMBER_ID com o identificador do número Cloud API.');
     }
