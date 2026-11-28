@@ -1,10 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callCacadorMcpTool, listCacadorMcpTools } from './cacador-mcp.server';
 
+const supabaseMocks = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(), rpc: vi.fn() }));
+vi.mock('@supabase/supabase-js', () => ({ createClient: vi.fn(() => ({ from: supabaseMocks.from, rpc: supabaseMocks.rpc })) }));
+
 const fetchMock = vi.fn();
 const serverConfig = JSON.stringify([{ id: 'docs', name: 'Documentos', url: 'https://mcp.example.test/mcp', allowedTools: ['search_docs'] }]);
 
-beforeEach(() => { vi.resetAllMocks(); vi.stubEnv('NODE_ENV', 'production'); vi.stubEnv('CACADOR_MCP_SERVERS_JSON', serverConfig); vi.stubGlobal('fetch', fetchMock); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('CACADOR_MCP_SERVERS_JSON', serverConfig);
+  vi.stubEnv('SUPABASE_URL', 'https://supabase.example.test');
+  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-test-secret');
+  vi.stubEnv('WHATSAPP_GRAPH_API_VERSION', 'v23.0');
+  supabaseMocks.from.mockReturnValue({ select: supabaseMocks.select });
+  supabaseMocks.select.mockReturnValue({ eq: supabaseMocks.eq });
+  supabaseMocks.eq.mockReturnValue({ eq: supabaseMocks.eq, maybeSingle: supabaseMocks.maybeSingle });
+  supabaseMocks.maybeSingle.mockResolvedValue({ data: { id: '11111111-1111-4111-8111-111111111111', owner_id: 'owner-1', phone_number_id: '987654321098765', status: 'active' }, error: null });
+  supabaseMocks.rpc.mockResolvedValue({ data: 'channel-secret-token', error: null });
+  vi.stubGlobal('fetch', fetchMock);
+});
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('Caçador MCP client', () => {
@@ -36,6 +52,53 @@ describe('Caçador MCP client', () => {
   it('ignores HTTP MCP endpoints in production', async () => {
     vi.stubEnv('CACADOR_MCP_SERVERS_JSON', JSON.stringify([{ id: 'unsafe', name: 'Unsafe', url: 'http://127.0.0.1:1234', allowedTools: ['x'] }]));
     expect(await listCacadorMcpTools()).toMatchObject([{ id: 'whatsapp-meta', connected: true }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('WhatsApp MCP channel ownership', () => {
+  const channelId = '11111111-1111-4111-8111-111111111111';
+
+  it('resolves a channel token only after matching the authenticated owner', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid-owned-channel' }] }));
+    await callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'send_text_message',
+      channelId,
+      arguments: { to: '+244923000000', message: 'Mensagem pelo canal do proprietário.' },
+    }, { ownerId: 'owner-1' });
+
+    expect(supabaseMocks.eq).toHaveBeenCalledWith('id', channelId);
+    expect(supabaseMocks.eq).toHaveBeenCalledWith('owner_id', 'owner-1');
+    expect(supabaseMocks.eq).toHaveBeenCalledWith('status', 'active');
+    expect(supabaseMocks.rpc).toHaveBeenCalledWith('get_whatsapp_business_channel_secret', {
+      p_channel_id: channelId,
+      p_secret_kind: 'meta_access_token',
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/987654321098765/messages');
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer channel-secret-token');
+  });
+
+  it('rejects a channel belonging to another owner before reading Vault or calling Meta', async () => {
+    supabaseMocks.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'send_text_message',
+      channelId,
+      arguments: { to: '+244923000000', message: 'Não deve ser enviada.' },
+    }, { ownerId: 'different-owner' })).rejects.toThrow('não pertence ao utilizador autenticado');
+    expect(supabaseMocks.rpc).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects channel execution when authenticated owner context is absent', async () => {
+    await expect(callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'send_text_message',
+      channelId,
+      arguments: { to: '+244923000000', message: 'Não deve ser enviada.' },
+    })).rejects.toThrow('proprietário autenticado');
+    expect(supabaseMocks.from).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
