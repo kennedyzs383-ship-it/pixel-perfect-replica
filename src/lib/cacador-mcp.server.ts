@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { createClient } from '@supabase/supabase-js';
+import type { WhatsAppChannelCredentials } from './cacador-whatsapp-mcp.server';
 import { callWhatsAppMcpTool, listWhatsAppMcpTools } from './cacador-whatsapp-mcp.server';
 
 type McpServerConfig = { id: string; name: string; url: string; tokenEnv?: string; allowedTools: string[] };
@@ -67,11 +69,37 @@ export async function listCacadorMcpTools() {
   ];
 }
 
-const ToolCallSchema = z.object({ serverId: z.string().min(1).max(40), toolName: z.string().min(1).max(100), arguments: z.record(z.string(), z.unknown()).default({}) });
-export async function callCacadorMcpTool(input: unknown) {
+const ToolCallSchema = z.object({ serverId: z.string().min(1).max(40), toolName: z.string().min(1).max(100), channelId: z.string().uuid().optional(), arguments: z.record(z.string(), z.unknown()).default({}) });
+
+async function getOwnedWhatsAppChannelCredentials(channelId: string, ownerId: string): Promise<WhatsAppChannelCredentials> {
+  const url = process.env.SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION;
+  if (!url || !serviceRoleKey || !graphVersion || !/^v\\d+\\.\\d+$/.test(graphVersion)) {
+    throw new Error('O executor MCP por canal não está configurado no servidor.');
+  }
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: channel, error } = await admin.from('whatsapp_business_channels')
+    .select('id, owner_id, phone_number_id, status')
+    .eq('id', channelId).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
+  if (error) throw new Error('Não foi possível validar o canal WhatsApp selecionado.');
+  if (!channel) throw new Error('O canal WhatsApp não pertence ao utilizador autenticado ou não está ativo.');
+  const { data: secret, error: secretError } = await admin.rpc('get_whatsapp_business_channel_secret', {
+    p_channel_id: channelId,
+    p_secret_kind: 'meta_access_token',
+  });
+  if (secretError || typeof secret !== 'string' || !secret) throw new Error('O canal selecionado não tem uma credencial Meta válida no Vault.');
+  return { accessToken: secret, phoneNumberId: channel.phone_number_id, graphVersion };
+}
+
+export async function callCacadorMcpTool(input: unknown, context?: { ownerId?: string }) {
   const data = ToolCallSchema.parse(input);
   if (data.serverId === 'whatsapp-meta') {
-    return callWhatsAppMcpTool(data.toolName, data.arguments);
+    if (data.channelId && !context?.ownerId) throw new Error('Não foi possível identificar o proprietário autenticado do canal.');
+    const credentials = data.channelId
+      ? await getOwnedWhatsAppChannelCredentials(data.channelId, context!.ownerId!)
+      : undefined;
+    return callWhatsAppMcpTool(data.toolName, data.arguments, credentials);
   }
   const server = configuredServers().find(item => item.id === data.serverId);
   if (!server || !server.allowedTools.includes(data.toolName)) throw new Error('Esta ferramenta não está autorizada na configuração do Caçador.');
