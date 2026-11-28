@@ -184,3 +184,17 @@ A migration 20261128000500_whatsapp_inbox_channel_identity.sql associa cada mens
 - O evento Realtime inclui `channel_id` e `phone_number_id` e é publicado apenas no tópico privado do proprietário do canal resolvido. Eventos sem canal ativo ou com WABA divergente são ignorados.
 - Corrigida também a validação numérica dos IDs Meta no webhook e no worker para aceitar efetivamente sequências de dígitos.
 - O cliente de chamadas ainda tem de validar `channel_id` e escolher o token Meta do canal antes de iniciar/atender chamadas; esta alteração protege o encaminhamento do webhook, não conclui a migração do executor de chamadas.
+
+### Auditoria de estado — 28 de novembro de 2026
+
+Esta secção atualiza e prevalece sobre limitações descritas em secções anteriores deste documento, que ficaram desatualizadas durante a implementação:
+
+- O worker autónomo já percorre canais ativos e usa a configuração do cérebro e a credencial Vault de cada canal.
+- O webhook associa mensagens e eventos de chamada ao canal Meta validado. Eventos de chamada de canais adicionais são publicados em tópicos privados específicos.
+- O painel de chamadas já carrega os canais ativos do proprietário, permite selecionar o número Business e inclui o `channel_id` nas ações.
+- A Edge Function `whatsapp-call-control` valida a sessão, a propriedade e o estado ativo do canal; recupera o token Meta desse canal no Vault; usa o respetivo `phone_number_id`; e volta a consultar a Meta para confirmar `start_call=true` antes de `connect`.
+- O CI do commit `fe6ce8d4162fe8ebe8338f2b4944a549d0d1b0c1` terminou com sucesso, incluindo testes, build, verificações Deno e migrations/pgTAP numa instância Supabase local descartável.
+
+**Limitação MCP que permanece aberta:** as ferramentas integradas `whatsapp-meta` em `src/lib/cacador-whatsapp-mcp.server.ts` continuam a usar `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_PHONE_NUMBER_ID` globais. A interface MCP ainda não associa uma proposta a um `channel_id` nem passa o contexto autenticado do proprietário até ao executor. Por isso, não declarar envio MCP multi-tenant concluído; não usar estas ferramentas para enviar por canais adicionais. A próxima implementação deve transportar `owner_id` autenticado e `channel_id` da proposta até ao executor, verificar novamente a propriedade/estado no servidor e recuperar o segredo Meta pelo RPC server-only. A aprovação humana continua obrigatória.
+
+**Estado operacional:** as alterações multi-tenant e migrations descritas nesta PR continuam apenas na branch. A validação Supabase foi feita localmente e de forma descartável; esta continuação não aplicou migrations, não alterou secrets, não ativou cron e não fez deploy/merge no projeto remoto. O estado operacional remoto listado em secções históricas não foi revalidado nesta auditoria.
