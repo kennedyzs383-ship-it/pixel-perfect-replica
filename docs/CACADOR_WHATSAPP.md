@@ -195,11 +195,11 @@ Esta secção atualiza e prevalece sobre limitações descritas em secções ant
 - A Edge Function `whatsapp-call-control` valida a sessão, a propriedade e o estado ativo do canal; recupera o token Meta desse canal no Vault; usa o respetivo `phone_number_id`; e volta a consultar a Meta para confirmar `start_call=true` antes de `connect`.
 - O CI do commit `fe6ce8d4162fe8ebe8338f2b4944a549d0d1b0c1` terminou com sucesso, incluindo testes, build, verificações Deno e migrations/pgTAP numa instância Supabase local descartável.
 
-**Limitação MCP que permanece aberta:** as ferramentas integradas `whatsapp-meta` em `src/lib/cacador-whatsapp-mcp.server.ts` continuam a usar `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_PHONE_NUMBER_ID` globais. A interface MCP ainda não associa uma proposta a um `channel_id` nem passa o contexto autenticado do proprietário até ao executor. Por isso, não declarar envio MCP multi-tenant concluído; não usar estas ferramentas para enviar por canais adicionais. A próxima implementação deve transportar `owner_id` autenticado e `channel_id` da proposta até ao executor, verificar novamente a propriedade/estado no servidor e recuperar o segredo Meta pelo RPC server-only. A aprovação humana continua obrigatória.
+**Limitação MCP registada na auditoria inicial — resolvida na secção “MCP WhatsApp por canal” abaixo:** a interface agora fixa `channel_id` nas propostas e o executor valida a sessão, propriedade e estado do canal antes de recuperar o segredo Meta. A aprovação humana continua obrigatória.
 
 **Estado operacional:** as alterações multi-tenant e migrations descritas nesta PR continuam apenas na branch. A validação Supabase foi feita localmente e de forma descartável; esta continuação não aplicou migrations, não alterou secrets, não ativou cron e não fez deploy/merge no projeto remoto. O estado operacional remoto listado em secções históricas não foi revalidado nesta auditoria.
 
-### MCP WhatsApp por canal — implementação na branch (CI pendente)
+### MCP WhatsApp por canal — implementação na branch (CI em validação)
 
 - O painel MCP carrega os canais ativos visíveis ao proprietário e apresenta um seletor de número Business.
 - Quando o Caçador prepara uma proposta WhatsApp, a interface fixa nela o `channel_id` selecionado. Alterar o seletor depois não muda o canal da proposta já preparada.
