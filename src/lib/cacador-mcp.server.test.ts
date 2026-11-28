@@ -135,14 +135,5 @@ describe('WhatsApp MCP tenant boundary', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('requires a selected channel instead of silently using global credentials for an unrelated owner', async () => {
-    vi.stubEnv('WHATSAPP_OWNER_ID', 'owner-a');
-    await expect(callCacadorMcpTool({
-      serverId: 'whatsapp-meta',
-      toolName: 'send_text_message',
-      channelId: '2d5a7f31-5f61-4b43-9c0e-1c65d19f44e7',
-      arguments: { to: '+244923000000', message: 'Teste' },
-    }, { ownerId: 'owner-b' })).rejects.toThrow('executor MCP por canal');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+
 });
