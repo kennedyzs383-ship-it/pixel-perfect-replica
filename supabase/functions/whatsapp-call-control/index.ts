@@ -15,18 +15,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const publishableKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
-  const ownerId = Deno.env.get("WHATSAPP_OWNER_ID");
-  const accessToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   const graphVersion = Deno.env.get("WHATSAPP_GRAPH_API_VERSION");
-  if (!supabaseUrl || !publishableKey || !ownerId) return json({ error: "Call control is not configured for the account." }, 503);
+  if (!supabaseUrl || !publishableKey) return json({ error: "Call control is not configured for the account." }, 503);
 
   const authClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: authData, error: authError } = await authClient.auth.getUser(token);
-  if (authError || !authData.user || authData.user.id !== ownerId) return json({ error: "Not authorized for this WhatsApp number." }, 403);
-  if (!accessToken || !phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId) || !graphVersion || !/^v\d+\.\d+$/.test(graphVersion)) {
-    return json({ error: "WhatsApp Cloud API credentials are not configured." }, 503);
-  }
+  if (authError || !authData.user) return json({ error: "Authentication required." }, 401);
 
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader !== null) {
@@ -43,6 +37,46 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return json({ error: "Invalid request body." }, 400);
     body = value as Record<string, unknown>;
   } catch { return json({ error: "Invalid JSON." }, 400); }
+
+  const channelId = typeof body.channel_id === "string" && /^[0-9a-f-]{36}$/i.test(body.channel_id) ? body.channel_id : "";
+  let ownerId = authData.user.id;
+  let phoneNumberId = "";
+  let accessToken = "";
+  if (channelId) {
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!serviceRoleKey) return json({ error: "Server channel credentials are unavailable." }, 503);
+    const serviceClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: businessChannel, error: channelError } = await serviceClient
+      .from("whatsapp_business_channels")
+      .select("id, owner_id, phone_number_id, status")
+      .eq("id", channelId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (channelError) return json({ error: "Could not validate the selected WhatsApp channel." }, 503);
+    if (!businessChannel || businessChannel.owner_id !== authData.user.id) {
+      return json({ error: "This WhatsApp channel does not belong to the authenticated user or is not active." }, 403);
+    }
+    phoneNumberId = businessChannel.phone_number_id;
+    const { data: secret, error: secretError } = await serviceClient.rpc("get_whatsapp_business_channel_secret", {
+      p_channel_id: channelId,
+      p_secret_kind: "meta_access_token",
+    });
+    if (secretError || typeof secret !== "string" || !secret) {
+      return json({ error: "The selected channel has no usable Meta credential." }, 503);
+    }
+    accessToken = secret;
+  } else {
+    const legacyOwnerId = Deno.env.get("WHATSAPP_OWNER_ID");
+    phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? "";
+    accessToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN") ?? "";
+    if (!legacyOwnerId || authData.user.id !== legacyOwnerId) {
+      return json({ error: "A valid WhatsApp Business channel must be selected." }, 403);
+    }
+    ownerId = legacyOwnerId;
+  }
+  if (!accessToken || !/^\d{5,30}$/.test(phoneNumberId) || !graphVersion || !/^v\d+\.\d+$/.test(graphVersion)) {
+    return json({ error: "WhatsApp Cloud API credentials are not configured." }, 503);
+  }
 
   const action = body.action;
   const phone = body.to;
