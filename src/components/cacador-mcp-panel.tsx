@@ -47,16 +47,6 @@ export function CacadorMcpPanel() {
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível analisar o pedido com MCP.'); }
     finally { setBusy(false); }
   };
-  const runTool = async (serverId: string, serverName: string, toolName: string, args: Record<string, unknown>, key: string, channelId?: string) => {
-    if (!window.confirm('Autorizar a execução de ' + toolName + ' no servidor ' + serverName + '? A ferramenta pode alterar dados ou executar operações externas.')) return;
-    setBusy(true);
-    try {
-      const result = await executeCacadorMcpTool({ data: { serverId, toolName, ...(serverId === 'whatsapp-meta' && channelId ? { channelId } : {}), arguments: args } });
-      setResults(value => ({ ...value, [key]: result.content || (result.isError ? 'A ferramenta devolveu um erro.' : 'Executada sem texto de resposta.') }));
-      setProposals(value => value.filter(item => item.id !== key));
-    } catch (error) { setResults(value => ({ ...value, [key]: error instanceof Error ? error.message : 'Falha ao executar ferramenta MCP.' })); }
-    finally { setBusy(false); }
-  };
   const runProposal = async (item: Proposal) => {
     if (!window.confirm('Aprovas executar ' + item.toolName + ' em ' + item.serverName + '? Confirma os argumentos apresentados.')) return;
     setBusy(true);
@@ -76,16 +66,8 @@ export function CacadorMcpPanel() {
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível rejeitar a proposta.'); }
     finally { setBusy(false); }
   };
-  const runManualTool = async (server: McpServer, tool: McpTool) => {
-    if (server.id === 'whatsapp-meta') { setMessage('Para ações WhatsApp, pede ao Caçador para preparar uma proposta; a execução direta está bloqueada.'); return; }
-    const key = server.id + ':' + tool.name;
-    let args: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(argumentsByTool[key] || '{}');
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Os argumentos têm de ser um objeto JSON.');
-      args = parsed as Record<string, unknown>;
-    } catch (error) { setResults(value => ({ ...value, [key]: error instanceof Error ? error.message : 'JSON inválido.' })); return; }
-    await runTool(server.id, server.name, tool.name, args, key, selectedChannelId || undefined);
+  const runManualTool = async () => {
+    setMessage('A execução manual direta está bloqueada. Pede ao Caçador para preparar uma proposta; só propostas guardadas podem ser aprovadas e executadas.');
   };
   return <section className='space-y-4 rounded-lg border border-border p-4' aria-label='Ferramentas MCP'>
     <div className='flex items-center justify-between gap-3'><div><div className='flex items-center gap-2'><PlugZap className='size-5'/><h3 className='text-sm font-semibold'>Ferramentas externas · MCP</h3></div><p className='mt-1 text-xs text-muted-foreground'>O Caçador pode preparar chamadas às ferramentas ligadas. Nenhuma ação é executada sem a tua confirmação.</p></div><Button size='sm' variant='outline' onClick={() => void refresh()} disabled={busy}><RefreshCw className={busy ? 'animate-spin' : ''}/>Atualizar</Button></div>
@@ -112,7 +94,7 @@ export function CacadorMcpPanel() {
         <div className='flex items-center gap-2'><Wrench className='size-3.5'/><strong className='text-xs'>{tool.name}</strong></div>
         {tool.description && <p className='text-xs text-muted-foreground'>{tool.description}</p>}
         <label className='block space-y-1 text-xs'>Argumentos JSON<textarea className='min-h-20 w-full rounded-md border border-input bg-background p-2 font-mono text-xs' value={argumentsByTool[key] ?? '{}'} onChange={event => setArgumentsByTool(value => ({ ...value, [key]: event.target.value }))}/></label>
-        <Button size='sm' variant='outline' disabled={busy} onClick={() => void runManualTool(server, tool)}><Wrench/>Executar com confirmação</Button>
+        <Button size='sm' variant='outline' disabled={busy} onClick={() => void runManualTool()}><Wrench/>Executar com confirmação</Button>
       </div>; })}
       {server.connected && server.tools.length === 0 && <p className='text-xs text-muted-foreground'>Ligado, mas sem ferramentas autorizadas na lista permitida.</p>}
     </div>)}
