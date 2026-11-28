@@ -102,3 +102,15 @@ describe('WhatsApp MCP channel ownership', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('Legacy WhatsApp MCP owner boundary', () => {
+  it('blocks a different authenticated owner from using the global legacy number', async () => {
+    vi.stubEnv('WHATSAPP_OWNER_ID', 'legacy-owner');
+    await expect(callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'get_connection_status',
+      arguments: {},
+    }, { ownerId: 'different-owner' })).rejects.toThrow('número legado não está autorizado');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
