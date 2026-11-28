@@ -114,3 +114,35 @@ describe('Legacy WhatsApp MCP owner boundary', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('WhatsApp MCP tenant boundary', () => {
+  it('requires a verified owner before any WhatsApp MCP operation', async () => {
+    await expect(callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'send_text_message',
+      arguments: { to: '+244923000000', message: 'Teste' },
+    })).rejects.toThrow('proprietário autenticado');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not let another owner fall back to the legacy global WhatsApp number', async () => {
+    vi.stubEnv('WHATSAPP_OWNER_ID', 'owner-a');
+    await expect(callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'send_text_message',
+      arguments: { to: '+244923000000', message: 'Teste' },
+    }, { ownerId: 'owner-b' })).rejects.toThrow('não está autorizado');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('requires a selected channel instead of silently using global credentials for an unrelated owner', async () => {
+    vi.stubEnv('WHATSAPP_OWNER_ID', 'owner-a');
+    await expect(callCacadorMcpTool({
+      serverId: 'whatsapp-meta',
+      toolName: 'send_text_message',
+      channelId: '2d5a7f31-5f61-4b43-9c0e-1c65d19f44e7',
+      arguments: { to: '+244923000000', message: 'Teste' },
+    }, { ownerId: 'owner-b' })).rejects.toThrow('SUPABASE_URL');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
