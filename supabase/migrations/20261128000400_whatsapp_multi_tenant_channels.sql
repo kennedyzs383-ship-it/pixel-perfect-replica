@@ -267,3 +267,22 @@ grant execute on function public.get_whatsapp_business_channel_secret(uuid, text
 
 comment on table public.whatsapp_business_channels is
   'Owner-scoped WhatsApp Business channels. Meta identifiers are immutable; active status requires trusted server-side verification. Secrets are stored in Supabase Vault.';
+
+
+-- Private Realtime call topics are scoped to the channel owner, not merely to
+-- any authenticated user. The webhook publishes channel-specific SDP here.
+drop policy if exists "channel owner receives own WhatsApp call signals" on realtime.messages;
+create policy "channel owner receives own WhatsApp call signals"
+  on realtime.messages
+  for select
+  to authenticated
+  using (
+    extension = 'broadcast'
+    and exists (
+      select 1
+      from public.whatsapp_business_channels c
+      where c.id::text = replace(realtime.topic(), 'whatsapp-calls-channel:', '')
+        and c.owner_id = (select auth.uid())
+        and c.status = 'active'
+    )
+  );
