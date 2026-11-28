@@ -6,7 +6,8 @@ import { transcribeCacadorVoice, synthesizeCacadorVoice } from "@/lib/cacador-vo
 import { getWhatsAppCallId, isTerminalWhatsAppCallStatus, parseWhatsAppCallEvents, parseWhatsAppCallStatuses, statusBelongsToCall, type WhatsAppCallEvent } from "@/lib/cacador-call-events";
 
 type CallEvent = WhatsAppCallEvent;
-type RecentWhatsAppCustomer = { from_phone: string; contact_name: string | null; received_at: string; phone_number_id: string };
+type RecentWhatsAppCustomer = { from_phone: string; contact_name: string | null; received_at: string; phone_number_id: string; channel_id: string | null };
+type WhatsAppCallChannel = { id: string; display_name: string; phone_number_id: string; status: string };
 
 function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
   if (peer.iceGatheringState === "complete") return Promise.resolve();
@@ -29,7 +30,10 @@ function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
 export function CacadorWhatsAppCalling() {
   const [userId, setUserId] = useState("");
   const [phone, setPhone] = useState("");
+  const [callChannels, setCallChannels] = useState<WhatsAppCallChannel[]>([]);
+  const [selectedChannelId, setSelectedChannelId] = useState("");
   const [recentCustomers, setRecentCustomers] = useState<RecentWhatsAppCustomer[]>([]);
+  const activeChannelIdRef = useRef("");
   const [status, setStatus] = useState("A verificar sessão…");
   const [busy, setBusy] = useState(false);
   const [realtimeReady, setRealtimeReady] = useState(false);
@@ -92,7 +96,7 @@ export function CacadorWhatsAppCalling() {
   const loadRecentCustomers = useCallback(async () => {
     const { data, error } = await supabase
       .from("whatsapp_inbox_messages")
-      .select("from_phone, contact_name, received_at, phone_number_id")
+      .select("from_phone, contact_name, received_at, phone_number_id, channel_id")
       .order("received_at", { ascending: false })
       .limit(100);
     if (error) {
@@ -113,6 +117,7 @@ export function CacadorWhatsAppCalling() {
         contact_name: row.contact_name,
         received_at: row.received_at,
         phone_number_id: row.phone_number_id,
+        channel_id: row.channel_id,
       });
     }
     setRecentCustomers(Array.from(unique.values()).slice(0, 20));
@@ -123,7 +128,7 @@ export function CacadorWhatsAppCalling() {
     if (error) throw new Error(error.message || "Não foi possível executar a ação de chamada.");
     if (!data?.ok) throw new Error(data?.error || "A API WhatsApp não confirmou a ação.");
     return data.result as Record<string, unknown>;
-  }, []);
+  }, [selectedChannelId]);
 
   const speakToCustomer = useCallback(async (text: string) => {
     const result = await synthesizeCacadorVoice({ data: { text } });
@@ -336,6 +341,10 @@ export function CacadorWhatsAppCalling() {
   }, [processCustomerAudio]);
 
   const receiveSignal = useCallback(async (payload: Record<string, unknown>) => {
+    if (typeof payload.channel_id === "string") {
+      activeChannelIdRef.current = payload.channel_id;
+      setSelectedChannelId(payload.channel_id);
+    }
     const calls = parseWhatsAppCallEvents(payload.calls);
     for (const call of calls) {
       const event = String(call.event ?? "").toLowerCase();
@@ -394,7 +403,7 @@ export function CacadorWhatsAppCalling() {
   }, [cleanup]);
 
   useEffect(() => {
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    const channels: ReturnType<typeof supabase.channel>[] = [];
     let active = true;
     void supabase.auth.getUser().then(async ({ data, error }) => {
       if (!active) return;
@@ -403,31 +412,49 @@ export function CacadorWhatsAppCalling() {
         return;
       }
       setUserId(data.user.id);
+      const { data: configuredChannels, error: channelsError } = await supabase
+        .from("whatsapp_business_channels")
+        .select("id, display_name, phone_number_id, status")
+        .eq("status", "active")
+        .order("created_at", { ascending: true });
+      if (!active) return;
+      if (channelsError) {
+        setStatus("Não foi possível carregar os canais WhatsApp ativos: " + channelsError.message);
+        return;
+      }
+      const ownedChannels = (configuredChannels ?? []) as WhatsAppCallChannel[];
+      setCallChannels(ownedChannels);
+      if (ownedChannels.length && !selectedChannelId) setSelectedChannelId(ownedChannels[0].id);
       void loadRecentCustomers();
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session?.access_token) await supabase.realtime.setAuth(sessionData.session.access_token);
-      channel = supabase.channel(`whatsapp-calls:${data.user.id}`, { config: { private: true } })
-        .on("broadcast", { event: "call_signal" }, ({ payload }) => {
-          void receiveSignal(payload as Record<string, unknown>).catch((error: unknown) => {
-            setStatus(error instanceof Error ? error.message : "Erro ao processar sinalização da chamada.");
+      const topics = [
+        `whatsapp-calls:${data.user.id}`,
+        ...ownedChannels.map((item) => `whatsapp-calls-channel:${item.id}`),
+      ];
+      for (const topic of topics) {
+        const channel = supabase.channel(topic, { config: { private: true } })
+          .on("broadcast", { event: "call_signal" }, ({ payload }) => {
+            void receiveSignal(payload as Record<string, unknown>).catch((signalError: unknown) => {
+              setStatus(signalError instanceof Error ? signalError.message : "Erro ao processar sinalização da chamada.");
+            });
+          })
+          .on("broadcast", { event: "incoming_message" }, () => { void loadRecentCustomers(); })
+          .subscribe((state) => {
+            if (state === "SUBSCRIBED") {
+              setRealtimeReady(true);
+              setStatus("Canais de chamadas ligados. Seleciona o número Business antes de ligar.");
+            } else if (state === "CHANNEL_ERROR" || state === "TIMED_OUT" || state === "CLOSED") {
+              setRealtimeReady(false);
+              setStatus("Canal de chamadas indisponível. Não inicies chamadas até a ligação recuperar.");
+            }
           });
-        })
-        .on("broadcast", { event: "incoming_message" }, () => {
-          void loadRecentCustomers();
-        })
-        .subscribe((state) => {
-          if (state === "SUBSCRIBED") {
-            setRealtimeReady(true);
-            setStatus("Canal de chamadas ligado. À espera de uma chamada.");
-          } else if (state === "CHANNEL_ERROR" || state === "TIMED_OUT" || state === "CLOSED") {
-            setRealtimeReady(false);
-            setStatus("Canal de chamadas indisponível. Não inicies chamadas até a ligação recuperar.");
-          }
-        });
+        channels.push(channel);
+      }
     }).catch(() => setStatus("Não foi possível verificar a sessão do Caçador."));
     return () => {
       active = false;
-      if (channel) void supabase.removeChannel(channel);
+      channels.forEach((channel) => { void supabase.removeChannel(channel); });
       cleanup();
     };
   }, [cleanup, loadRecentCustomers, receiveSignal]);
@@ -554,6 +581,12 @@ export function CacadorWhatsAppCalling() {
         <h2 style={{ fontSize: 17, margin: 0 }}>Chamadas WhatsApp em tempo real</h2>
       </div>
       <p style={{ color: "#737583", fontSize: 12, lineHeight: 1.6 }}>{status}</p>
+      {callChannels.length > 0 && <div style={{ marginTop: 12 }}>
+        <label htmlFor="whatsapp-call-channel" style={{ display: "block", color: "#737583", fontSize: 11, fontWeight: 750, marginBottom: 6 }}>Número WhatsApp Business usado na chamada</label>
+        <select id="whatsapp-call-channel" value={selectedChannelId} disabled={busy || Boolean(activeCallId) || Boolean(incoming)} onChange={(event) => { activeChannelIdRef.current = event.target.value; setSelectedChannelId(event.target.value); }} style={{ width: "100%", border: "1px solid #d9dae3", borderRadius: 8, padding: "10px 12px", fontSize: 13 }}>
+          {callChannels.map((item) => <option key={item.id} value={item.id}>{item.display_name} · {item.phone_number_id}</option>)}
+        </select>
+      </div>}
       {recentCustomers.length > 0 && <div style={{ marginTop: 12 }}>
         <div style={{ color: "#737583", fontSize: 11, fontWeight: 750, marginBottom: 7 }}>Clientes identificados nas mensagens WhatsApp</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
