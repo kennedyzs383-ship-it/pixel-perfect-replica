@@ -344,10 +344,13 @@ export function CacadorWhatsAppCalling() {
   }, [processCustomerAudio]);
 
   const receiveSignal = useCallback(async (payload: Record<string, unknown>) => {
-    if (typeof payload.channel_id === "string") {
-      activeChannelIdRef.current = payload.channel_id;
-      setSelectedChannelId(payload.channel_id);
-    }
+    const channelId = typeof payload.channel_id === "string" ? payload.channel_id : "";
+    const adoptCallChannel = () => {
+      if (channelId) {
+        activeChannelIdRef.current = channelId;
+        setSelectedChannelId(channelId);
+      }
+    };
     const calls = parseWhatsAppCallEvents(payload.calls);
     for (const call of calls) {
       const event = String(call.event ?? "").toLowerCase();
@@ -361,6 +364,7 @@ export function CacadorWhatsAppCalling() {
       // close the peer connection belonging to a newer call.
       const confirmsPendingTermination = Boolean(callId && callId === pendingTerminationCallIdRef.current);
       if ((event === "terminate" || event === "terminated") && (belongsToActive || belongsToIncoming || confirmsPendingTermination)) {
+        adoptCallChannel();
         pendingTerminationCallIdRef.current = "";
         cleanup();
         setStatus("A Meta confirmou o encerramento da chamada.");
@@ -369,6 +373,7 @@ export function CacadorWhatsAppCalling() {
 
       if (call.session?.sdp && call.session.sdp_type === "answer" && peerRef.current) {
         if (callId && currentActiveCallId && callId !== currentActiveCallId) continue;
+        if (belongsToActive || !currentActiveCallId) adoptCallChannel();
         // Meta may retry webhook deliveries. Applying the same SDP answer twice
         // can fail because the peer connection has already left the offer state.
         const appliedDescription = peerRef.current.remoteDescription;
@@ -381,6 +386,7 @@ export function CacadorWhatsAppCalling() {
         setStatus("Resposta recebida. A ligar o áudio…");
       } else if (call.session?.sdp && call.session.sdp_type === "offer" && callId) {
         if (currentActiveCallId || (currentIncoming?.id && currentIncoming.id !== callId)) continue;
+        adoptCallChannel();
         // Repeated delivery of the same incoming offer must not reset the
         // pending invitation or replace an offer the operator is already viewing.
         if (currentIncoming?.id === callId && currentIncoming.session?.sdp === call.session.sdp) continue;
@@ -397,6 +403,7 @@ export function CacadorWhatsAppCalling() {
       statusBelongsToCall(item, currentCallId),
     );
     if (terminalStatus) {
+      adoptCallChannel();
       const wasPendingTermination = Boolean(pendingTerminationCallIdRef.current && currentCallId === pendingTerminationCallIdRef.current);
       pendingTerminationCallIdRef.current = "";
       cleanup();
