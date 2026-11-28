@@ -41,9 +41,9 @@ export function CacadorMcpPanel() {
     if (!prompt.trim() || busy) return;
     setBusy(true); setMessage(''); setAiAnswer(''); setProposals([]);
     try {
-      const result = await askCacadorWithMcpFn({ data: { message: prompt.trim() } });
+      const result = await askCacadorWithMcpFn({ data: { message: prompt.trim(), ...(selectedChannelId ? { channelId: selectedChannelId } : {}) } });
       setAiAnswer(result.answer || (result.proposals.length ? 'O Caçador preparou ações para tua aprovação.' : 'Não foi devolvida uma resposta.'));
-      setProposals(result.proposals.map(item => ({ ...item, ...(item.serverId === 'whatsapp-meta' && selectedChannelId ? { channelId: selectedChannelId } : {}) })));
+      setProposals(result.proposals);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível analisar o pedido com MCP.'); }
     finally { setBusy(false); }
   };
