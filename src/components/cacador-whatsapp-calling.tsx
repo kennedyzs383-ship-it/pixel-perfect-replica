@@ -124,7 +124,10 @@ export function CacadorWhatsAppCalling() {
   }, []);
 
   const callControl = useCallback(async (body: Record<string, unknown>) => {
-    const { data, error } = await supabase.functions.invoke("whatsapp-call-control", { body });
+    const channelId = activeChannelIdRef.current || selectedChannelId;
+    const { data, error } = await supabase.functions.invoke("whatsapp-call-control", {
+      body: { ...body, ...(channelId ? { channel_id: channelId } : {}) },
+    });
     if (error) throw new Error(error.message || "Não foi possível executar a ação de chamada.");
     if (!data?.ok) throw new Error(data?.error || "A API WhatsApp não confirmou a ação.");
     return data.result as Record<string, unknown>;
