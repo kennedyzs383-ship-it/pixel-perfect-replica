@@ -38,7 +38,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
     body = value as Record<string, unknown>;
   } catch { return json({ error: "Invalid JSON." }, 400); }
 
-  const channelId = typeof body.channel_id === "string" && /^[0-9a-f-]{36}$/i.test(body.channel_id) ? body.channel_id : "";
+  if (body.channel_id !== undefined &&
+    (typeof body.channel_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.channel_id))) {
+    return json({ error: "Invalid WhatsApp channel identifier." }, 400);
+  }
+  const channelId = typeof body.channel_id === "string" ? body.channel_id : "";
   let ownerId = authData.user.id;
   let phoneNumberId = "";
   let accessToken = "";
