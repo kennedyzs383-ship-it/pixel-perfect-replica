@@ -310,7 +310,7 @@ export async function callWhatsAppMcpTool(toolName: string, args: Record<string,
         type: 'text',
         text: { preview_url: false, body: parsed.data.message },
       }),
-    });
+    }, channelCredentials);
     const messageId = result.messages?.[0]?.id;
     return { isError: false, content: messageId ? `Mensagem aceite pela Meta. ID: ${messageId}` : 'Pedido aceite pela Meta; não foi devolvido um identificador de mensagem.' };
   }
