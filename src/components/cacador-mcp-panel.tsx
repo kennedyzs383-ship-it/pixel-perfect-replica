@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { AlertTriangle, CheckCircle2, PlugZap, RefreshCw, ShieldCheck, Wrench, XCircle, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { executeCacadorMcpTool, getCacadorMcpTools } from '@/lib/cacador-mcp.functions';
+import { executeCacadorMcpTool, getCacadorMcpTools, rejectCacadorMcpProposal } from '@/lib/cacador-mcp.functions';
 import { askCacadorWithMcpFn } from '@/lib/cacador-mcp-ai.functions';
 
 type McpTool = { name: string; description: string; inputSchema: unknown };
@@ -57,7 +57,27 @@ export function CacadorMcpPanel() {
     } catch (error) { setResults(value => ({ ...value, [key]: error instanceof Error ? error.message : 'Falha ao executar ferramenta MCP.' })); }
     finally { setBusy(false); }
   };
+  const runProposal = async (item: Proposal) => {
+    if (!window.confirm('Aprovas executar ' + item.toolName + ' em ' + item.serverName + '? Confirma os argumentos apresentados.')) return;
+    setBusy(true);
+    try {
+      const result = await executeCacadorMcpTool({ data: { proposalId: item.id } });
+      setResults(value => ({ ...value, [item.id]: result.content || (result.isError ? 'A ferramenta devolveu um erro.' : 'Executada sem texto de resposta.') }));
+      setProposals(value => value.filter(proposal => proposal.id !== item.id));
+    } catch (error) { setResults(value => ({ ...value, [item.id]: error instanceof Error ? error.message : 'Falha ao executar proposta MCP.' })); }
+    finally { setBusy(false); }
+  };
+  const rejectProposal = async (item: Proposal) => {
+    setBusy(true);
+    try {
+      await rejectCacadorMcpProposal({ data: { proposalId: item.id } });
+      setProposals(value => value.filter(proposal => proposal.id !== item.id));
+      setResults(value => ({ ...value, [item.id]: 'Proposta rejeitada.' }));
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível rejeitar a proposta.'); }
+    finally { setBusy(false); }
+  };
   const runManualTool = async (server: McpServer, tool: McpTool) => {
+    if (server.id === 'whatsapp-meta') { setMessage('Para ações WhatsApp, pede ao Caçador para preparar uma proposta; a execução direta está bloqueada.'); return; }
     const key = server.id + ':' + tool.name;
     let args: Record<string, unknown>;
     try {
@@ -79,7 +99,7 @@ export function CacadorMcpPanel() {
         <div className='flex items-center gap-2 text-xs font-semibold'><Wrench className='size-3.5'/>{item.toolName}<span className='ml-auto text-muted-foreground'>{item.serverName}</span></div>
         {item.description && <p className='text-xs text-muted-foreground'>{item.description}</p>}
         <pre className='max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background p-2 text-xs'>{JSON.stringify(item.arguments, null, 2)}</pre>
-        <Button size='sm' variant='outline' disabled={busy} onClick={() => void runTool(item.serverId, item.serverName, item.toolName, item.arguments, item.id, item.channelId)}>Confirmar e executar</Button>
+        <Button size='sm' variant='outline' disabled={busy} onClick={() => void runProposal(item)}>Confirmar e executar</Button><Button size='sm' variant='ghost' disabled={busy} onClick={() => void rejectProposal(item)}>Rejeitar</Button>
       </div>)}
       {Object.entries(results).map(([key, value]) => <pre key={key} className='max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background p-2 text-xs' role='status'>{key}: {value}</pre>)}
     </div>
