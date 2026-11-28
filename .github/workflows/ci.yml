@@ -30,6 +30,8 @@ jobs:
         run: deno check supabase/functions/whatsapp-inbox-worker/index.ts
       - name: Verificar webhook multi-tenant WhatsApp
         run: deno check supabase/functions/whatsapp-webhook/index.ts
+      - name: Verificar executor de chamadas WhatsApp por canal
+        run: deno check supabase/functions/whatsapp-call-control/index.ts
       - name: Preparar Supabase CLI para testes locais
         uses: supabase/setup-cli@v1
         with:
