@@ -161,3 +161,35 @@ describe('WhatsApp approved templates', () => {
     expect(result.content).toContain('wamid-template-1');
   });
 });
+
+describe('WhatsApp MCP per-channel credentials', () => {
+  const channelCredentials = {
+    accessToken: 'channel-two-secret-token',
+    phoneNumberId: '987654321098765',
+    graphVersion: 'v23.0',
+  };
+
+  it('sends text through the explicitly selected Business channel, not global credentials', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid-channel-two' }] }));
+    await callWhatsAppMcpTool('send_text_message', {
+      to: '+244923000000',
+      message: 'Olá pelo segundo número.',
+    }, channelCredentials);
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/987654321098765/messages');
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer channel-two-secret-token');
+  });
+
+  it('checks call permission and starts a call using the selected channel token and number', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ actions: [{ action_name: 'start_call', can_perform_action: true }] }))
+      .mockResolvedValueOnce(Response.json({ calls: [{ id: 'call-channel-two' }] }));
+
+    await callWhatsAppMcpTool('manage_voice_call', callInput, channelCredentials);
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/987654321098765/call_permissions');
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer channel-two-secret-token');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/987654321098765/calls');
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer channel-two-secret-token');
+  });
+});
