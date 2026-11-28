@@ -38,11 +38,18 @@ describe('Caçador MCP AI proposals', () => {
 
   it('exposes the native WhatsApp MCP tool to Z Router with its server identity', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'Posso preparar a mensagem.', tool_calls: [{ id: 'call-wa-1', type: 'function', function: { name: 'cacador_tool_1', arguments: '{"to":"+244923000000","message":"Olá!"}' } }] } }] }));
-    const result = await askCacadorWithMcp('Envia uma mensagem WhatsApp ao cliente.');
-    expect(result.proposals).toMatchObject([{ serverId: 'whatsapp-meta', serverName: 'WhatsApp Cloud API · MCP integrado', toolName: 'send_text_message', arguments: { to: '+244923000000', message: 'Olá!' } }]);
+    const result = await askCacadorWithMcp('Envia uma mensagem WhatsApp ao cliente.', '', '11111111-1111-4111-8111-111111111111');
+    expect(result.proposals).toMatchObject([{ serverId: 'whatsapp-meta', serverName: 'WhatsApp Cloud API · MCP integrado', toolName: 'send_text_message', channelId: '11111111-1111-4111-8111-111111111111', arguments: { to: '+244923000000', message: 'Olá!' } }]);
     const request = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(request.tools).toHaveLength(2);
     expect(request.tools[1].function.description).toContain('WhatsApp Cloud API');
+  });
+
+
+  it('does not create a WhatsApp proposal without a server-validated channel context', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { tool_calls: [{ id: 'call-wa-no-channel', type: 'function', function: { name: 'cacador_tool_1', arguments: '{"to":"+244923000000","message":"Olá"}' } }] } }] }));
+    const result = await askCacadorWithMcp('Envia uma mensagem WhatsApp ao cliente.');
+    expect(result.proposals).toEqual([]);
   });
 
   it('requires the Z Router secret', async () => {
