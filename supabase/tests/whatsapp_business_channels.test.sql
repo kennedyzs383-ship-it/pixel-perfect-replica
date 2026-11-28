@@ -1,6 +1,6 @@
 begin;
 
-select plan(12);
+select plan(15);
 
 select has_table(
   'public',
@@ -72,6 +72,24 @@ select ok(
       and qual like '%whatsapp_business_channels%'
   ),
   'Private call signaling topics are restricted to the authenticated channel owner'
+);
+
+
+select has_table(
+  'public',
+  'cacador_mcp_proposals',
+  'MCP approval proposals are persisted server-side'
+);
+
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.cacador_mcp_proposals'::regclass),
+  'RLS is enabled on persisted MCP proposals'
+);
+
+select ok(
+  not has_table_privilege('authenticated', 'public.cacador_mcp_proposals', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.cacador_mcp_proposals', 'UPDATE'),
+  'Browser clients cannot create, approve, or modify MCP proposals directly'
 );
 
 -- Prove row-level isolation with two distinct authenticated owners.
