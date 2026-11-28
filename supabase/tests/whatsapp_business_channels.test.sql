@@ -1,6 +1,6 @@
 begin;
 
-select plan(11);
+select plan(12);
 
 select has_table(
   'public',
@@ -59,6 +59,19 @@ select ok(
 select ok(
   not has_table_privilege('authenticated', 'public.whatsapp_business_channels', 'DELETE'),
   'Owners revoke channels instead of deleting channel audit history'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_policies
+    where schemaname = 'realtime'
+      and tablename = 'messages'
+      and policyname = 'channel owner receives own WhatsApp call signals'
+      and roles @> array['authenticated']::name[]
+      and qual like '%whatsapp_business_channels%'
+  ),
+  'Private call signaling topics are restricted to the authenticated channel owner'
 );
 
 -- Prove row-level isolation with two distinct authenticated owners.
