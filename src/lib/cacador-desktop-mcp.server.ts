@@ -19,7 +19,7 @@ export const CACADOR_DESKTOP_MCP_TOOLS = [{
     type: 'object', additionalProperties: false,
     properties: {
       agent_id: { type: 'string', format: 'uuid', description: 'ID do computador/agente ativo do proprietário.' },
-      application_id: { type: 'string', enum: DESKTOP_APPLICATIONS.map(app => app.id) },
+      application_id: { type: 'string', minLength: 2, maxLength: 40, description: 'ID de uma aplicação integrada ou registada pelo proprietário.' },
       objective: { type: 'string', minLength: 1, maxLength: 500 },
       workspace_id: { type: 'string', minLength: 8, maxLength: 80 },
       actions: { type: 'array', minItems: 1, maxItems: 20, items: { oneOf: [
@@ -36,18 +36,29 @@ export const CACADOR_DESKTOP_MCP_TOOLS = [{
 
 export async function prepareCacadorDesktopTaskFromMcp(input: unknown, ownerId: string) {
   const parsed = DesktopProposalSchema.parse(input);
-  const task = validateDesktopTask({
-    applicationId: parsed.application_id, objective: parsed.objective,
-    workspaceId: parsed.workspace_id, actions: parsed.actions,
-  }, DESKTOP_APPLICATIONS.map(app => app.id));
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('A fila desktop segura não está configurada.');
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const builtIn = DESKTOP_APPLICATIONS.find(app => app.id === parsed.application_id);
+  let titleFragment = builtIn?.windowTitleContains;
+  let enabledIds = DESKTOP_APPLICATIONS.map(app => app.id);
+  if (!builtIn) {
+    const { data: customApp, error: appError } = await admin.from('cacador_desktop_applications')
+      .select('application_id,window_title_contains').eq('owner_id', ownerId)
+      .eq('application_id', parsed.application_id).eq('status', 'active').maybeSingle();
+    if (appError || !customApp) throw new Error('A aplicação não está registada e ativa na allowlist desta conta.');
+    titleFragment = customApp.window_title_contains;
+    enabledIds = [...enabledIds, customApp.application_id];
+  }
+  const task = validateDesktopTask({
+    applicationId: parsed.application_id, objective: parsed.objective,
+    workspaceId: parsed.workspace_id, actions: parsed.actions,
+  }, enabledIds);
   const { data: agent, error: agentError } = await admin.from('cacador_desktop_agents')
     .select('id').eq('id', parsed.agent_id).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
   if (agentError || !agent) throw new Error('O agente desktop não pertence ao proprietário autenticado ou foi revogado.');
   const { data: saved, error } = await admin.from('cacador_desktop_tasks').insert({
-    owner_id: ownerId, agent_id: agent.id, application_id: task.applicationId,
+    owner_id: ownerId, agent_id: agent.id, application_id: task.applicationId, application_title_contains: titleFragment,
     workspace_id: task.workspaceId, objective: task.objective, actions: task.actions,
     idempotency_key: randomUUID(),
   }).select('id').single();
