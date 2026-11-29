@@ -107,3 +107,28 @@ O controlo de aplicações e a escolha do cérebro são duas capacidades distint
 ### Critério de aceitação para troca de cérebro
 
 Num ambiente de teste, o proprietário escolhe entre pelo menos dois fornecedores configurados; o Caçador confirma qual está ativo, encaminha a próxima tarefa para esse fornecedor, mantém as mesmas ferramentas e políticas de segurança, e não altera os outros canais. Uma opção não configurada deve ser apresentada como indisponível, sem troca automática.
+
+
+## Implementação do runner desktop — 29/11/2026
+
+### Implementado nesta branch
+
+- Migration `20261129000200_cacador_desktop_agent_queue.sql`: registo de agentes por proprietário, fila persistente de tarefas, RLS de leitura por proprietário e transições de aprovação/rejeição. O token do agente é guardado apenas como hash SHA-256.
+- Edge Function `cacador-desktop-agent`: autentica o token do agente, reclama atomicamente uma tarefa aprovada e regista o resultado/falha. Apenas `service_role` pode chamar as RPCs do agente.
+- Ações server-side autenticadas para criar agente, preparar tarefa, aprovar/rejeitar e revogar agente. Uma tarefa começa sempre em `pending_approval`; só a aprovação do proprietário a coloca em `queued`.
+- Painel no dashboard do Caçador para registar computadores, criar tarefas, rever e aprovar, acompanhar estados e revogar agentes.
+- Runner local `desktop-agent/cacador_agent.py` para Windows, com dependências e instruções em `desktop-agent/README.md`. Usa PyAutoGUI para rato/teclado, verifica a janela ativa antes de cada ação, limita coordenadas ao ecrã e não executa shell nem inicia aplicações.
+- Testes pgTAP para isolamento entre dois proprietários e aprovação exclusiva das próprias tarefas; testes Vitest para validar ações e estados de recuperação de propostas WhatsApp.
+
+### Limites explícitos desta primeira versão
+
+- O runner suporta apenas Windows e LibreOffice, Shotcut e Blender. macOS, Linux e outras aplicações não estão habilitados.
+- As ações são limitadas a observar (captura local), clique por coordenadas, texto, teclas permitidas e espera curta. Não há ainda árvore de acessibilidade, OCR, reconhecimento visual automático nem planeamento de coordenadas pelo cérebro.
+- As capturas de ecrã ficam no computador local e não são enviadas para o servidor.
+- O utilizador tem de abrir a aplicação e mantê-la em primeiro plano. O runner verifica o título da janela antes de cada ação; não abre programas, não ultrapassa autenticação/MFA/CAPTCHA e não contorna confirmações do software.
+- A instalação do runner é manual no computador Windows. O código e o painel estão na branch; não foi instalado no dispositivo do proprietário nem foi testado numa máquina Windows real.
+- A compatibilidade e a segurança têm de ser confirmadas com testes locais antes de qualquer uso operacional. Não declarar controlo universal de qualquer software.
+
+### Ativação e publicação
+
+A migration e a Edge Function estão apenas na branch/PR e dependem de aplicação no ambiente de validação, configuração Supabase e ligação manual do agente. Não foram aplicadas a produção, não houve deploy ou merge.
