@@ -44,8 +44,8 @@ Deno.serve(async request => {
     if (error) return reply({ error: "Agent authentication or task claim failed" }, 401);
     const task = Array.isArray(data) ? data[0] : null;
     return reply({ task: task ? {
-      id: task.id, applicationId: task.application_id, workspaceId: task.workspace_id,
-      objective: task.objective, actions: task.actions,
+      id: task.id, applicationId: task.application_id, applicationTitleContains: task.application_title_contains,
+      workspaceId: task.workspace_id, objective: task.objective, actions: task.actions,
     } : null });
   }
   if (body.action === "complete") {
