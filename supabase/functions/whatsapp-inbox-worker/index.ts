@@ -317,7 +317,7 @@ Deno.serve(async (request: Request) => {
               .eq("owner_id", channel.owner_id)
               .eq("channel_id", channel.id)
               .eq("source_inbox_message_id", row.id)
-              .eq("status", "pending");
+              .limit(1);
             if (recoveryError || !recovered?.length) throw new Error("Could not recover the existing inbox proposal after an idempotent retry");
             savedProposals = recovered;
           }
