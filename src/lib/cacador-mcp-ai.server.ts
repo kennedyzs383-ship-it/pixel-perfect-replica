@@ -90,6 +90,8 @@ async function askCacadorWithMcpUsingBrain(message: string, context: string, bra
  * O cérebro geral do Caçador permanece no Z Router.
  */
 export async function askCacadorWhatsAppWithMcp(message: string, context = '', channelId?: string, ownerId?: string) {
+  // Legacy direct callers remain compatible; authenticated inbox follow-ups must supply both IDs.
+  if (!channelId && !ownerId) return askCacadorWithMcpUsingBrain(message, context, whatsappBrainConfig());
   if (!channelId || !ownerId) throw new Error('A conversa WhatsApp exige um canal e proprietário autenticados.');
   const url = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
