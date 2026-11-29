@@ -1,0 +1,111 @@
+begin;
+
+select plan(11);
+
+select has_function(
+  'public',
+  'claim_whatsapp_inbox_messages_for_worker',
+  array['uuid', 'text', 'integer'],
+  'Autonomous worker claim RPC exists'
+);
+
+select ok(
+  not has_function_privilege('anon', 'public.claim_whatsapp_inbox_messages_for_worker(uuid,text,integer)', 'EXECUTE'),
+  'Anonymous users cannot claim autonomous inbox messages'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'public.claim_whatsapp_inbox_messages_for_worker(uuid,text,integer)', 'EXECUTE'),
+  'Browser users cannot claim autonomous inbox messages'
+);
+
+select ok(
+  has_function_privilege('service_role', 'public.claim_whatsapp_inbox_messages_for_worker(uuid,text,integer)', 'EXECUTE'),
+  'Only the service role is granted worker claim execution'
+);
+
+select has_column(
+  'public',
+  'whatsapp_inbox_messages',
+  'processing_claim_token',
+  'Inbox rows carry a fencing token for each worker lease'
+);
+
+insert into auth.users (
+  id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values
+  ('11111111-1111-4111-8111-111111111111', 'authenticated', 'authenticated',
+   'worker-owner-one@example.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now()),
+  ('22222222-2222-4222-8222-222222222222', 'authenticated', 'authenticated',
+   'worker-owner-two@example.test', '', now(), '{}'::jsonb, '{}'::jsonb, now(), now());
+
+insert into public.whatsapp_business_channels (
+  id, owner_id, display_name, waba_id, phone_number_id
+) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111',
+   'Owner one primary', '100000000000001', '700000000000001'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '11111111-1111-4111-8111-111111111111',
+   'Owner one secondary', '100000000000002', '700000000000002'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '22222222-2222-4222-8222-222222222222',
+   'Owner two primary', '100000000000003', '700000000000003');
+
+insert into public.whatsapp_inbox_messages (
+  id, owner_id, message_id, from_phone, message_type, text_body,
+  phone_number_id, channel_id, raw_message
+) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111',
+   'worker-message-one', '+244900000001', 'text', 'Olá', '700000000000001',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '{}'::jsonb),
+  ('bbbbbbbb-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111',
+   'worker-message-two', '+244900000002', 'text', 'Olá', '700000000000002',
+   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '{}'::jsonb),
+  ('cccccccc-0000-4000-8000-000000000003', '22222222-2222-4222-8222-222222222222',
+   'worker-message-three', '+244900000003', 'text', 'Olá', '700000000000003',
+   'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '{}'::jsonb);
+
+set local role service_role;
+
+select is(
+  (select count(*)::integer
+   from public.claim_whatsapp_inbox_messages_for_worker(
+     '11111111-1111-4111-8111-111111111111', '700000000000001', 10
+   )),
+  1,
+  'A worker claim is restricted to the requested owner and Business number'
+);
+
+reset role;
+
+select ok(
+  (select processing_status = 'processing'
+      and attempt_count = 1
+      and processing_claim_token is not null
+   from public.whatsapp_inbox_messages
+   where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+  'A successful claim increments attempts and issues a fencing token'
+);
+
+select is(
+  (select count(*)::integer
+   from public.whatsapp_inbox_messages
+   where id in (
+     'bbbbbbbb-0000-4000-8000-000000000002',
+     'cccccccc-0000-4000-8000-000000000003'
+   ) and processing_status = 'pending'),
+  2,
+  'Messages belonging to another channel or owner remain pending'
+);
+
+select throws_ok(
+  $$select * from public.claim_whatsapp_inbox_messages_for_worker(
+    '11111111-1111-4111-8111-111111111111', '700000000000001', 21
+  )$$,
+  '22023',
+  'p_limit must be between 1 and 20',
+  'The claim RPC rejects unsafe batch sizes'
+);
+
+select * from finish();
+
+rollback;
