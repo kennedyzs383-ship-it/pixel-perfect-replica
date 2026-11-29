@@ -1,6 +1,6 @@
 begin;
 
-select plan(11);
+select plan(12);
 
 select has_function(
   'public',
@@ -130,6 +130,19 @@ select ok(
            from public.whatsapp_inbox_messages, worker_claim_snapshot
            where id = 'aaaaaaaa-0000-4000-8000-000000000001')),
   'An expired lease is reclaimed with a new fencing token and incremented attempt'
+);
+
+select is(
+  (with stale_write as (
+     update public.whatsapp_inbox_messages
+     set processing_status = 'processed'
+     where id = 'aaaaaaaa-0000-4000-8000-000000000001'
+       and processing_claim_token = (select original_token from worker_claim_snapshot)
+     returning id
+   )
+   select count(*)::integer from stale_write),
+  0,
+  'A worker holding an expired claim token cannot overwrite the newer lease'
 );
 
 reset role;
