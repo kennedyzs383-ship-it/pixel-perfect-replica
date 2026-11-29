@@ -13,8 +13,8 @@ select ok(not has_table_privilege('authenticated','public.cacador_desktop_agents
 select ok(not has_table_privilege('authenticated','public.cacador_desktop_tasks','INSERT') and not has_table_privilege('authenticated','public.cacador_desktop_tasks','UPDATE'),'Browser cannot create or queue tasks directly');
 select ok(has_function_privilege('authenticated','public.approve_cacador_desktop_task(uuid)','EXECUTE'),'Authenticated owners can call the approval gate');
 select ok(not has_function_privilege('anon','public.approve_cacador_desktop_task(uuid)','EXECUTE'),'Anonymous users cannot approve desktop tasks');
-select ok(has_function_privilege('service_role','public.heartbeat_cacador_desktop_agent(uuid,text)','EXECUTE'),'Only the server agent endpoint can heartbeat a desktop agent');
-select ok(not has_function_privilege('authenticated','public.heartbeat_cacador_desktop_agent(uuid,text)','EXECUTE'),'Browser users cannot impersonate desktop agent heartbeats');
+select ok(has_function_privilege('service_role','public.heartbeat_cacador_desktop_agent(uuid,text,uuid)','EXECUTE'),'Only the server agent endpoint can heartbeat a desktop agent');
+select ok(not has_function_privilege('authenticated','public.heartbeat_cacador_desktop_agent(uuid,text,uuid)','EXECUTE'),'Browser users cannot impersonate desktop agent heartbeats');
 
 insert into auth.users (id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
 ('11111111-1111-4111-8111-111111111111','authenticated','authenticated','desktop-owner-one@example.test','',now(),'{}'::jsonb,'{}'::jsonb,now(),now()),
