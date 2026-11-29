@@ -36,6 +36,11 @@ export const CACADOR_DESKTOP_MCP_TOOLS = [{
 
 export async function prepareCacadorDesktopTaskFromMcp(input: unknown, ownerId: string) {
   const parsed = DesktopProposalSchema.parse(input);
+  // Reject malformed or dangerous actions before any database access.
+  validateDesktopTask({
+    applicationId: parsed.application_id, objective: parsed.objective,
+    workspaceId: parsed.workspace_id, actions: parsed.actions,
+  }, [parsed.application_id]);
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('A fila desktop segura não está configurada.');
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
