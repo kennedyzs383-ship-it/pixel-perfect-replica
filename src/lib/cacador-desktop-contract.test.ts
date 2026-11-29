@@ -33,6 +33,13 @@ describe('Caçador desktop task contract', () => {
     expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'press', key: 'ALT+F4' }] }, enabled)).toThrow('Tecla não permitida');
   });
 
+  it('accepts bounded screen coordinates and rejects out-of-range clicks', () => {
+    expect(validateDesktopTask({ ...validTask, actions: [{ type: 'click', x: 800, y: 600 }] }, enabled).actions)
+      .toEqual([{ type: 'click', x: 800, y: 600 }]);
+    expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'click', x: -1, y: 600 }] }, enabled)).toThrow('coordenadas');
+    expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'click', x: 2.5, y: 4 }] }, enabled)).toThrow('coordenadas');
+  });
+
   it('rejects malformed workspace identifiers and click targets', () => {
     expect(() => validateDesktopTask({ ...validTask, workspaceId: '../outside' }, enabled)).toThrow('Workspace inválido');
     expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'click', target: '../../etc/passwd' }] }, enabled)).toThrow('identificador');
