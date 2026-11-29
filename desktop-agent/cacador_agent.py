@@ -60,6 +60,7 @@ def execute(task):
     verify_active_application(app)
     results = []
     for action in task.get("actions", []):
+        verify_active_application(app)
         kind = action.get("type")
         if kind == "observe":
             SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
