@@ -23,6 +23,7 @@ export type DesktopApplicationCapability = {
   label: string;
   platforms: Array<'windows' | 'macos' | 'linux'>;
   control: 'accessibility' | 'visual' | 'browser';
+  windowTitleContains: string;
   capabilities: string[];
   requiresApprovalFor: string[];
 };
@@ -33,6 +34,7 @@ export const DESKTOP_APPLICATIONS: readonly DesktopApplicationCapability[] = [
     label: 'LibreOffice',
     platforms: ['windows'],
     control: 'visual',
+    windowTitleContains: 'LibreOffice',
     capabilities: ['observe-screen', 'click-coordinate', 'type-text', 'press-safe-key', 'wait'],
     requiresApprovalFor: ['overwrite', 'export', 'send', 'publish', 'delete'],
   },
@@ -41,6 +43,7 @@ export const DESKTOP_APPLICATIONS: readonly DesktopApplicationCapability[] = [
     label: 'Shotcut',
     platforms: ['windows'],
     control: 'visual',
+    windowTitleContains: 'Shotcut',
     capabilities: ['observe-screen', 'click-coordinate', 'type-text', 'press-safe-key', 'wait'],
     requiresApprovalFor: ['overwrite', 'export', 'publish', 'delete'],
   },
@@ -49,6 +52,7 @@ export const DESKTOP_APPLICATIONS: readonly DesktopApplicationCapability[] = [
     label: 'Blender',
     platforms: ['windows'],
     control: 'visual',
+    windowTitleContains: 'Blender',
     capabilities: ['observe-screen', 'click-coordinate', 'type-text', 'press-safe-key', 'wait'],
     requiresApprovalFor: ['overwrite', 'render', 'export', 'publish', 'delete'],
   },
