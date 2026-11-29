@@ -1,6 +1,6 @@
 begin;
 
-select plan(13);
+select plan(14);
 
 select has_function(
   'public',
@@ -126,12 +126,22 @@ from public.claim_whatsapp_inbox_messages_for_worker(
   '11111111-1111-4111-8111-111111111111', '700000000000001', 10
 );
 
+select is(
+  (select count(*)::integer from worker_reclaimed_rows),
+  1,
+  'An expired lease is eligible for exactly one reclaim'
+);
+
 select ok(
-  (select count(*) = 1 from worker_reclaimed_rows)
-  and (select claim_token is distinct from original_token and attempts = 2
-       from worker_reclaimed_rows, worker_claim_snapshot
-       where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
-  'An expired lease is reclaimed with a new fencing token and incremented attempt'
+  exists (
+    select 1
+    from worker_reclaimed_rows r
+    cross join worker_claim_snapshot s
+    where r.id = 'aaaaaaaa-0000-4000-8000-000000000001'
+      and r.claim_token is distinct from s.original_token
+      and r.attempts = 2
+  ),
+  'A reclaimed lease receives a new fencing token and increments the attempt'
 );
 
 select is(
