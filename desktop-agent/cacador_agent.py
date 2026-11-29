@@ -3,6 +3,7 @@
 import json
 import os
 import platform
+import re
 import sys
 import time
 import urllib.error
@@ -56,10 +57,23 @@ def verify_active_application(application_id):
         raise RuntimeError("Abre e coloca em primeiro plano a janela de " + application_id + "; janela ativa: " + (title or "desconhecida"))
 
 def execute(task):
+    if not isinstance(task, dict):
+        raise RuntimeError("Tarefa inválida.")
     app = task.get("applicationId")
+    objective = task.get("objective")
+    workspace = task.get("workspaceId")
+    actions = task.get("actions")
+    if app not in APP_TITLES or not isinstance(objective, str) or not objective.strip() or len(objective) > 500:
+        raise RuntimeError("Aplicação ou objetivo da tarefa inválido.")
+    if not isinstance(workspace, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", workspace):
+        raise RuntimeError("Workspace inválido.")
+    if not isinstance(actions, list) or not 1 <= len(actions) <= 20:
+        raise RuntimeError("A tarefa deve conter entre 1 e 20 ações.")
     verify_active_application(app)
     results = []
-    for action in task.get("actions", []):
+    for action in actions:
+        if not isinstance(action, dict):
+            raise RuntimeError("Ação inválida.")
         verify_active_application(app)
         kind = action.get("type")
         if kind == "observe":
