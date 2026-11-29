@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
-import { approveCacadorDesktopTaskFn, createCacadorDesktopAgentFn, createCacadorDesktopTaskFn, rejectCacadorDesktopTaskFn, revokeCacadorDesktopAgentFn } from '@/lib/cacador-desktop.functions';
+import { approveCacadorDesktopTaskFn, createCacadorDesktopAgentFn, createCacadorDesktopApplicationFn, createCacadorDesktopTaskFn, rejectCacadorDesktopTaskFn, revokeCacadorDesktopAgentFn } from '@/lib/cacador-desktop.functions';
 import { Monitor, ShieldCheck, Copy, RefreshCw, XCircle, CheckCircle2 } from 'lucide-react';
 
 type Agent = { id: string; label: string; platform: string; status: string; last_seen_at?: string | null };
 type Task = { id: string; application_id: string; objective: string; status: string; created_at: string; expires_at: string; actions: unknown[]; result?: unknown; failure_reason?: string | null };
+type CustomApp = { id: string; application_id: string; display_name: string; window_title_contains: string; platform: string; status: string };
 
 export function CacadorDesktopPanel() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [customApps, setCustomApps] = useState<CustomApp[]>([]);
+  const [customAppName, setCustomAppName] = useState('');
+  const [customWindowTitle, setCustomWindowTitle] = useState('');
   const [label, setLabel] = useState('O meu computador');
   const [platform, setPlatform] = useState<'windows'>('windows');
   const [selectedAgent, setSelectedAgent] = useState('');
@@ -22,14 +26,16 @@ export function CacadorDesktopPanel() {
   const refresh = async () => {
     setBusy(true); setMessage('');
     try {
-      const [agentResult, taskResult] = await Promise.all([
+      const [agentResult, taskResult, appResult] = await Promise.all([
         supabase.from('cacador_desktop_agents').select('id,label,platform,status,last_seen_at').order('created_at', { ascending: false }),
         supabase.from('cacador_desktop_tasks').select('id,application_id,objective,status,created_at,expires_at,actions,result,failure_reason').order('created_at', { ascending: false }).limit(30),
+        supabase.from('cacador_desktop_applications').select('id,application_id,display_name,window_title_contains,platform,status').order('display_name'),
       ]);
       if (agentResult.error) throw agentResult.error;
       if (taskResult.error) throw taskResult.error;
+      if (appResult.error) throw appResult.error;
       const nextAgents = (agentResult.data ?? []) as Agent[];
-      setAgents(nextAgents); setTasks((taskResult.data ?? []) as Task[]);
+      setAgents(nextAgents); setTasks((taskResult.data ?? []) as Task[]); setCustomApps((appResult.data ?? []) as CustomApp[]);
       setSelectedAgent(current => nextAgents.some(agent => agent.id === current && agent.status === 'active') ? current : (nextAgents.find(agent => agent.status === 'active')?.id ?? ''));
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível atualizar os agentes desktop.'); }
     finally { setBusy(false); }
@@ -46,6 +52,18 @@ export function CacadorDesktopPanel() {
       setMessage('Agente registado. Copia o token agora: não voltará a ser mostrado.');
       await refresh();
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível criar o agente.'); }
+    finally { setBusy(false); }
+  };
+  const createApplication = async () => {
+    if (!customAppName.trim() || !customWindowTitle.trim() || busy) return;
+    setBusy(true); setMessage('');
+    try {
+      const saved = await createCacadorDesktopApplicationFn({ data: { displayName: customAppName.trim(), windowTitleContains: customWindowTitle.trim() } });
+      setApplicationId(saved.application_id);
+      setCustomAppName(''); setCustomWindowTitle('');
+      setMessage('Aplicação registada na allowlist desta conta.');
+      await refresh();
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível registar a aplicação.'); }
     finally { setBusy(false); }
   };
   const createTask = async () => {
@@ -89,7 +107,8 @@ export function CacadorDesktopPanel() {
     </div>
     {oneTimeToken && <div className='space-y-2 rounded-md border border-amber-500/40 p-3'><b className='text-xs'>Credenciais do agente (token apresentado uma única vez)</b><label className='block space-y-1 text-xs'>Agent ID<code className='block break-all rounded bg-muted p-2'>{selectedAgent}</code><Button size='sm' variant='outline' onClick={() => void navigator.clipboard.writeText(selectedAgent)}><Copy/>Copiar ID</Button></label><label className='block space-y-1 text-xs'>Token secreto<code className='block break-all rounded bg-muted p-2'>{oneTimeToken}</code><Button size='sm' variant='outline' onClick={() => void navigator.clipboard.writeText(oneTimeToken)}><Copy/>Copiar token</Button></label><p className='text-xs text-muted-foreground'>Guarda-o num gestor de segredos. Não o publiques nem o envies a terceiros.</p></div>}
     {agents.length > 0 && <div className='space-y-2'><b className='text-xs'>Computadores ligados</b>{agents.map(agent => <div key={agent.id} className='flex items-center gap-2 rounded-md border border-border p-2 text-xs'><Monitor className='size-4'/><span className='min-w-0 flex-1'><b>{agent.label}</b><span className='block text-muted-foreground'>{agent.platform} · {agent.status}{agent.last_seen_at ? ' · visto ' + new Date(agent.last_seen_at).toLocaleString('pt-PT') : ' · ainda sem ligação'}</span><code className='block break-all text-[10px] text-muted-foreground'>{agent.id}</code></span>{agent.status === 'active' && <Button size='sm' variant='ghost' disabled={busy} onClick={() => void revoke(agent.id)}><XCircle/>Revogar</Button>}</div>)}</div>}
-    <div className='space-y-2 rounded-md border border-border p-3'><b className='text-xs'>Preparar uma tarefa</b><div className='grid gap-2 sm:grid-cols-2'><label className='space-y-1 text-xs'>Computador<select className='w-full rounded-md border border-input bg-background p-2' value={selectedAgent} onChange={event => setSelectedAgent(event.target.value)}><option value=''>Selecionar agente</option>{agents.filter(agent => agent.status === 'active').map(agent => <option key={agent.id} value={agent.id}>{agent.label}</option>)}</select></label><label className='space-y-1 text-xs'>Aplicação<select className='w-full rounded-md border border-input bg-background p-2' value={applicationId} onChange={event => setApplicationId(event.target.value)}><option value='libreoffice'>LibreOffice</option><option value='shotcut'>Shotcut</option><option value='blender'>Blender</option></select></label></div><label className='block space-y-1 text-xs'>Objetivo<input className='w-full rounded-md border border-input bg-background p-2' value={objective} onChange={event => setObjective(event.target.value)} maxLength={500}/></label><label className='block space-y-1 text-xs'>Ações permitidas (JSON)<textarea className='min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono text-xs' value={actionsJson} onChange={event => setActionsJson(event.target.value)}/></label><Button size='sm' onClick={() => void createTask()} disabled={busy || !selectedAgent || !objective.trim()}>Guardar para aprovação</Button></div>
+    <div className='space-y-2 rounded-md border border-border p-3'><b className='text-xs'>Registar outra aplicação Windows</b><div className='grid gap-2 sm:grid-cols-2'><label className='space-y-1 text-xs'>Nome da aplicação<input className='w-full rounded-md border border-input bg-background p-2' value={customAppName} onChange={event => setCustomAppName(event.target.value)} maxLength={80} placeholder='Ex.: Google Chrome'/></label><label className='space-y-1 text-xs'>Texto presente no título da janela<input className='w-full rounded-md border border-input bg-background p-2' value={customWindowTitle} onChange={event => setCustomWindowTitle(event.target.value)} maxLength={120} placeholder='Ex.: Google Chrome'/></label></div><Button size='sm' variant='outline' onClick={() => void createApplication()} disabled={busy || !customAppName.trim() || !customWindowTitle.trim()}>Adicionar à allowlist</Button><p className='text-xs text-muted-foreground'>O agente só atua quando o título da janela ativa contém exatamente este texto. Regista apenas aplicações que reconheces e controlas.</p></div>
+    <div className='space-y-2 rounded-md border border-border p-3'><b className='text-xs'>Preparar uma tarefa</b><div className='grid gap-2 sm:grid-cols-2'><label className='space-y-1 text-xs'>Computador<select className='w-full rounded-md border border-input bg-background p-2' value={selectedAgent} onChange={event => setSelectedAgent(event.target.value)}><option value=''>Selecionar agente</option>{agents.filter(agent => agent.status === 'active').map(agent => <option key={agent.id} value={agent.id}>{agent.label}</option>)}</select></label><label className='space-y-1 text-xs'>Aplicação<select className='w-full rounded-md border border-input bg-background p-2' value={applicationId} onChange={event => setApplicationId(event.target.value)}><option value='libreoffice'>LibreOffice</option><option value='shotcut'>Shotcut</option><option value='blender'>Blender</option>{customApps.filter(app => app.status === 'active').map(app => <option key={app.id} value={app.application_id}>{app.display_name}</option>)}</select></label></div><label className='block space-y-1 text-xs'>Objetivo<input className='w-full rounded-md border border-input bg-background p-2' value={objective} onChange={event => setObjective(event.target.value)} maxLength={500}/></label><label className='block space-y-1 text-xs'>Ações permitidas (JSON)<textarea className='min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono text-xs' value={actionsJson} onChange={event => setActionsJson(event.target.value)}/></label><Button size='sm' onClick={() => void createTask()} disabled={busy || !selectedAgent || !objective.trim()}>Guardar para aprovação</Button></div>
     {tasks.length > 0 && <div className='space-y-2'><b className='text-xs'>Fila e histórico recente</b>{tasks.map(task => <div key={task.id} className='space-y-2 rounded-md border border-border p-3'><div className='flex items-center gap-2 text-xs'><b>{task.application_id}</b><span className='ml-auto rounded bg-muted px-2 py-1'>{task.status}</span></div><p className='text-xs'>{task.objective}</p><pre className='max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-[11px]'>{JSON.stringify(task.actions, null, 2)}</pre>{task.status === 'pending_approval' && <div className='flex gap-2'><Button size='sm' disabled={busy} onClick={() => void decide(task.id,true)}><CheckCircle2/>Aprovar tarefa</Button><Button size='sm' variant='outline' disabled={busy} onClick={() => void decide(task.id,false)}>Rejeitar</Button></div>}{task.status === 'queued' && <p className='text-xs text-muted-foreground'>Aprovada; aguarda o agente local.</p>}{task.status === 'running' && <p className='text-xs text-muted-foreground'>O agente está a executar esta tarefa aprovada.</p>}{task.status === 'completed' && <p className='text-xs text-muted-foreground'>Concluída pelo agente.</p>}{task.failure_reason && <p className='text-xs text-destructive'>Falha: {task.failure_reason}</p>}{task.result && <pre className='max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-[11px]'>{JSON.stringify(task.result, null, 2)}</pre>}</div>)}</div>}
     {message && <p className='text-xs' role='status'>{message}</p>}
     <p className='text-xs text-muted-foreground'>Runner inicial: Windows, LibreOffice, Shotcut e Blender. O agente local está no repositório em <code>desktop-agent/</code>. macOS/Linux e aplicações adicionais ainda não estão disponíveis. O workspace é, por agora, apenas um identificador; não é ainda um sandbox de ficheiros. Revê cuidadosamente ações de gravação.</p>
