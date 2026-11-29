@@ -32,6 +32,8 @@ jobs:
         run: deno check supabase/functions/whatsapp-webhook/index.ts
       - name: Verificar endpoint do agente desktop
         run: deno check supabase/functions/cacador-desktop-agent/index.ts
+      - name: Validar sintaxe do runner desktop Windows
+        run: python -m py_compile desktop-agent/cacador_agent.py
       - name: Verificar executor de chamadas WhatsApp por canal
         run: deno check supabase/functions/whatsapp-call-control/index.ts
       - name: Preparar Supabase CLI para testes locais
