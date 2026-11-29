@@ -27,7 +27,7 @@ export const createCacadorDesktopApplicationFn = createServerFn({ method: 'POST'
   .inputValidator((input: unknown) => ApplicationSchema.parse(input))
   .handler(async ({ data }) => {
     const ownerId = await owner();
-    const applicationId = data.displayName.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+    const applicationId = data.displayName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
       .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
     if (!/^[a-z][a-z0-9-]{1,39}$/.test(applicationId) || DESKTOP_APPLICATIONS.some(app => app.id === applicationId)) {
       throw new Error('O nome desta aplicação não gera um identificador válido ou já está reservado.');
