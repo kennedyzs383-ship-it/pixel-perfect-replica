@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getCacadorUserId } from './cacador-auth.server';
 import { DESKTOP_APPLICATIONS, validateDesktopTask } from './cacador-desktop-contract';
 
-const AgentSchema = z.object({ label: z.string().trim().min(1).max(80), platform: z.enum(['windows','macos','linux']) });
+const AgentSchema = z.object({ label: z.string().trim().min(1).max(80), platform: z.literal('windows') });
 const TaskSchema = z.object({ agentId: z.string().uuid(), applicationId: z.string().min(2).max(40), objective: z.string().min(1).max(500), workspaceId: z.string().min(8).max(80), actions: z.array(z.unknown()).min(1).max(20) });
 function adminClient() {
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -59,9 +59,17 @@ export const approveCacadorDesktopTaskFn = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => z.object({ taskId: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {
     const ownerId = await owner();
-    const { data: queued, error } = await adminClient().from('cacador_desktop_tasks')
+    const admin = adminClient();
+    const { data: task, error: taskError } = await admin.from('cacador_desktop_tasks')
+      .select('agent_id').eq('id', data.taskId).eq('owner_id', ownerId)
+      .eq('status', 'pending_approval').gt('expires_at', new Date().toISOString()).maybeSingle();
+    if (taskError || !task) throw new Error('A tarefa expirou, já foi decidida ou não pertence a esta conta.');
+    const { data: activeAgent, error: agentError } = await admin.from('cacador_desktop_agents')
+      .select('id').eq('id', task.agent_id).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
+    if (agentError || !activeAgent) throw new Error('O computador foi desligado ou revogado; não é possível aprovar esta tarefa.');
+    const { data: queued, error } = await admin.from('cacador_desktop_tasks')
       .update({ status: 'queued', approved_at: new Date().toISOString() })
-      .eq('id', data.taskId).eq('owner_id', ownerId).eq('status', 'pending_approval')
+      .eq('id', data.taskId).eq('owner_id', ownerId).eq('agent_id', task.agent_id).eq('status', 'pending_approval')
       .gt('expires_at', new Date().toISOString())
       .select('id').maybeSingle();
     if (error || !queued) throw new Error('A tarefa expirou, já foi decidida ou não pertence a esta conta.');
