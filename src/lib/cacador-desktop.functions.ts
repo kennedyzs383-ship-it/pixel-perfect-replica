@@ -57,6 +57,8 @@ export const createCacadorDesktopTaskFn = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => TaskSchema.parse(input))
   .handler(async ({ data }) => {
     const ownerId = await owner();
+    // Validate the action envelope before any database access; ownership is checked below.
+    validateDesktopTask({ applicationId: data.applicationId, objective: data.objective, workspaceId: data.workspaceId, actions: data.actions }, [data.applicationId]);
     const admin = adminClient();
     const { data: agent, error: agentError } = await admin.from('cacador_desktop_agents')
       .select('id').eq('id', data.agentId).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
