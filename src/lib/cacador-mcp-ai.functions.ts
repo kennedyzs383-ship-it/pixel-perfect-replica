@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getCacadorUserId, verifyCacadorSession } from './cacador-auth.server';
 import { askCacadorWithMcp, askCacadorWhatsAppWithMcp } from './cacador-mcp-ai.server';
 
-const AskSchema = z.object({ message: z.string().trim().min(1).max(4000), context: z.string().max(4000).optional(), channelId: z.string().uuid().optional() });
+const AskSchema = z.object({ message: z.string().trim().min(1).max(4000), context: z.string().max(12000).optional(), channelId: z.string().uuid().optional() });
 
 export const askCacadorWithMcpFn = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => AskSchema.parse(input))
@@ -42,6 +42,19 @@ export const askCacadorWhatsAppWithMcpFn = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => AskSchema.parse(input))
   .handler(async ({ data }) => {
     setResponseHeader('Cache-Control', 'no-store');
-    if (!await verifyCacadorSession(getRequest().headers)) throw new Error('Inicia sessão no Caçador.');
-    return askCacadorWhatsAppWithMcp(data.message, data.context);
+    const ownerId = await getCacadorUserId(getRequest().headers);
+    if (!ownerId) throw new Error('Inicia sessão no Caçador.');
+    if (!data.channelId) throw new Error('A proposta WhatsApp não contém o canal de origem.');
+    const result = await askCacadorWhatsAppWithMcp(data.message, data.context, data.channelId, ownerId);
+    if (result.proposals.length) {
+      const url = process.env.SUPABASE_URL;
+      const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!url || !key) throw new Error('Persistência segura das propostas MCP não está configurada.');
+      const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+      const rows = result.proposals.map(item => ({ owner_id: ownerId, server_id: item.serverId, server_name: item.serverName, tool_name: item.toolName, description: item.description, arguments: item.arguments, channel_id: item.channelId ?? data.channelId, expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }));
+      const { data: saved, error } = await admin.from('cacador_mcp_proposals').insert(rows).select('id, server_id, server_name, tool_name, description, arguments, channel_id');
+      if (error || !saved) throw new Error('Não foi possível guardar a nova proposta WhatsApp para aprovação.');
+      return { answer: result.answer, proposals: saved.map(item => ({ id: item.id, serverId: item.server_id, serverName: item.server_name, toolName: item.tool_name, description: item.description, arguments: item.arguments as Record<string, unknown>, channelId: item.channel_id })) };
+    }
+    return result;
   });
