@@ -91,4 +91,23 @@ describe('WhatsApp-only brain selection', () => {
     await expect(askCacadorWhatsAppWithMcp('Olá')).rejects.toThrow('CACADOR_WHATSAPP_BRAIN_PROVIDER inválido');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('rejects a channel-scoped follow-up when the owner identity is missing', async () => {
+    await expect(askCacadorWhatsAppWithMcp(
+      'Resume o resultado da aprovação.',
+      'Histórico isolado do cliente.',
+      '11111111-1111-4111-8111-111111111111',
+    )).rejects.toThrow('A conversa WhatsApp exige um canal e proprietário autenticados.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an owner-scoped follow-up when the channel identity is missing', async () => {
+    await expect(askCacadorWhatsAppWithMcp(
+      'Resume o resultado da aprovação.',
+      'Histórico isolado do cliente.',
+      undefined,
+      '22222222-2222-4222-8222-222222222222',
+    )).rejects.toThrow('A conversa WhatsApp exige um canal e proprietário autenticados.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
