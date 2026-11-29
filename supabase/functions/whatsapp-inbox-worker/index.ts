@@ -7,7 +7,7 @@ type InboxRow = {
 };
 type ToolProposal = {
   id: string; serverId: string; serverName: string; toolName: string;
-  description: string; arguments: Record<string, unknown>;
+  description: string; arguments: Record<string, unknown>; status?: string;
 };
 
 const SYSTEM_PROMPT = [
@@ -307,13 +307,13 @@ Deno.serve(async (request: Request) => {
               onConflict: "owner_id,channel_id,source_inbox_message_id",
               ignoreDuplicates: true,
             })
-            .select("id,server_id,server_name,tool_name,description,arguments,channel_id");
+            .select("id,server_id,server_name,tool_name,description,arguments,channel_id,status");
           if (proposalError) throw new Error("Could not persist worker MCP proposals for approval");
           let savedProposals = insertedProposals || [];
           if (savedProposals.length === 0) {
             const { data: recovered, error: recoveryError } = await admin
               .from("cacador_mcp_proposals")
-              .select("id,server_id,server_name,tool_name,description,arguments,channel_id")
+              .select("id,server_id,server_name,tool_name,description,arguments,channel_id,status")
               .eq("owner_id", channel.owner_id)
               .eq("channel_id", channel.id)
               .eq("source_inbox_message_id", row.id)
@@ -329,11 +329,19 @@ Deno.serve(async (request: Request) => {
             description: proposal.description,
             arguments: proposal.arguments,
             channelId: proposal.channel_id,
+            status: proposal.status,
           })) as ToolProposal[];
         }
         const { data: savedMessage, error: saveError } = await admin.from("whatsapp_inbox_messages").update({
           assistant_draft: result.answer || null, assistant_proposals: persistedProposals,
-          draft_status: "pending_approval", processing_status: "processed",
+          // Never resurrect an already approved/rejected/executed proposal as pending
+          // when recovering a worker retry after a partial commit.
+          draft_status: persistedProposals.length === 0 || persistedProposals[0].status === "pending"
+            ? "pending_approval"
+            : persistedProposals[0].status === "rejected" || persistedProposals[0].status === "expired" || persistedProposals[0].status === "failed"
+              ? "rejected"
+              : "approved",
+          processing_status: "processed",
           processed_at: new Date().toISOString(), locked_at: null, last_error: null,
           updated_at: new Date().toISOString(),
         }).eq("id", row.id).eq("owner_id", channel.owner_id).eq("phone_number_id", channel.phone_number_id)
