@@ -133,3 +133,11 @@ Num ambiente de teste, o proprietário escolhe entre pelo menos dois fornecedore
 ### Ativação e publicação
 
 A migration e a Edge Function estão apenas na branch/PR e dependem de aplicação no ambiente de validação, configuração Supabase e ligação manual do agente. Não foram aplicadas a produção, não houve deploy ou merge.
+
+
+### Registo de aplicações Windows pelo proprietário
+
+- Migration `20261129000500_cacador_desktop_application_registry.sql` cria uma allowlist de aplicações por proprietário. O proprietário regista o nome da aplicação e um fragmento específico do título da janela; o runner confirma esse fragmento antes de cada ação.
+- O cérebro recebe apenas IDs e nomes das aplicações registadas pelo proprietário. A criação de tarefas MCP ou pelo painel valida a allowlist do próprio proprietário e copia para a tarefa o fragmento de janela resolvido no servidor; o modelo não pode definir diretamente esse fragmento.
+- A revogação de uma aplicação cancela tarefas ainda pendentes/na fila e impede a reclamação de tarefas futuras. O heartbeat verifica também a aplicação durante uma tarefa em curso; migrations `20261129000600_cacador_desktop_app_revocation.sql`.
+- A primeira versão continua limitada a Windows e a ações por coordenadas/rato/teclado. A allowlist permite acrescentar aplicações Windows, mas não acrescenta OCR, árvore de acessibilidade, raciocínio visual automático nem sandbox de ficheiros.
