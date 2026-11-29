@@ -34,7 +34,7 @@ if not BASE_URL.startswith("https://") or not AGENT_ID or len(AGENT_TOKEN) < 40:
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.15
 
-def request(payload):
+def request(payload, stop_on_unauthorized=True):
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         BASE_URL + "/functions/v1/cacador-desktop-agent", data=body,
@@ -44,7 +44,9 @@ def request(payload):
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            raise SystemExit("Agente não autorizado/revogado. Termino por segurança.")
+            if stop_on_unauthorized:
+                raise SystemExit("Agente não autorizado/revogado. Termino por segurança.")
+            raise RuntimeError("Agente revogado; interrompo a tarefa antes da próxima ação.")
         raise RuntimeError("Servidor do Caçador respondeu HTTP " + str(exc.code)) from exc
 
 def verify_active_application(application_id):
@@ -72,7 +74,7 @@ def execute(task):
     verify_active_application(app)
     results = []
     for action in actions:
-        request({"action": "heartbeat", "agentId": AGENT_ID})
+        request({"action": "heartbeat", "agentId": AGENT_ID}, stop_on_unauthorized=False)
         if not isinstance(action, dict):
             raise RuntimeError("Ação inválida.")
         verify_active_application(app)
