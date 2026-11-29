@@ -168,18 +168,18 @@ reset role;
 set local role service_role;
 
 select throws_ok(
-  $select * from public.claim_whatsapp_inbox_messages_for_worker(
+  $q$select * from public.claim_whatsapp_inbox_messages_for_worker(
     '11111111-1111-4111-8111-111111111111', '700000000000001', 21
-  )$,
+  )$q$,
   '22023',
   'p_limit must be between 1 and 20',
   'The claim RPC rejects unsafe batch sizes'
 );
 
 select throws_ok(
-  $select * from public.claim_whatsapp_inbox_messages_for_worker(
+  $q$select * from public.claim_whatsapp_inbox_messages_for_worker(
     '11111111-1111-4111-8111-111111111111', '700000000000001', null
-  )$,
+  )$q$,
   '22023',
   'p_limit must be between 1 and 20',
   'The claim RPC rejects a null batch size instead of treating it as unlimited'
