@@ -82,6 +82,8 @@ select processing_claim_token as original_token
 from public.whatsapp_inbox_messages
 where id = 'aaaaaaaa-0000-4000-8000-000000000001';
 grant select on worker_claim_snapshot to service_role;
+create temporary table worker_reclaimed_rows (id uuid, claim_token uuid, attempts integer);
+grant insert, select on worker_reclaimed_rows to service_role;
 
 select ok(
   (select processing_status = 'processing'
@@ -118,17 +120,17 @@ update public.whatsapp_inbox_messages
 set locked_at = now() - interval '6 minutes'
 where id = 'aaaaaaaa-0000-4000-8000-000000000001';
 
+insert into worker_reclaimed_rows (id, claim_token, attempts)
+select id, processing_claim_token, attempt_count
+from public.claim_whatsapp_inbox_messages_for_worker(
+  '11111111-1111-4111-8111-111111111111', '700000000000001', 10
+);
+
 select ok(
-  (with reclaimed as materialized (
-     select * from public.claim_whatsapp_inbox_messages_for_worker(
-       '11111111-1111-4111-8111-111111111111', '700000000000001', 10
-     )
-   )
-   select (select count(*) = 1 from reclaimed)
-      and (select processing_claim_token is distinct from original_token
-             and attempt_count = 2
-           from public.whatsapp_inbox_messages, worker_claim_snapshot
-           where id = 'aaaaaaaa-0000-4000-8000-000000000001')),
+  (select count(*) = 1 from worker_reclaimed_rows)
+  and (select claim_token is distinct from original_token and attempts = 2
+       from worker_reclaimed_rows, worker_claim_snapshot
+       where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
   'An expired lease is reclaimed with a new fencing token and incremented attempt'
 );
 
