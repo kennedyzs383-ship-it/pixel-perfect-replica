@@ -19,6 +19,12 @@ describe('Caçador desktop task contract', () => {
     expect(validateDesktopTask(validTask, enabled)).toEqual(validTask);
   });
 
+  it('accepts owner-registered application IDs only when explicitly enabled', () => {
+    const customTask = { ...validTask, applicationId: 'google-chrome' };
+    expect(validateDesktopTask(customTask, [...enabled, 'google-chrome']).applicationId).toBe('google-chrome');
+    expect(() => validateDesktopTask(customTask, enabled)).toThrow('não está registada');
+  });
+
   it('rejects applications not enabled by the owner', () => {
     expect(() => validateDesktopTask(validTask, ['shotcut'])).toThrow('não está registada');
   });
