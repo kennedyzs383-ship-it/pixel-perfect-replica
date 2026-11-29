@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { inboxDraftStatusForProposal } from "../_shared/whatsapp-proposal-state.ts";
 
 type InboxRow = {
   id: string; owner_id: string; message_id: string; from_phone: string;
@@ -336,11 +337,7 @@ Deno.serve(async (request: Request) => {
           assistant_draft: result.answer || null, assistant_proposals: persistedProposals,
           // Never resurrect an already approved/rejected/executed proposal as pending
           // when recovering a worker retry after a partial commit.
-          draft_status: persistedProposals.length === 0 || persistedProposals[0].status === "pending"
-            ? "pending_approval"
-            : persistedProposals[0].status === "rejected" || persistedProposals[0].status === "expired" || persistedProposals[0].status === "failed"
-              ? "rejected"
-              : "approved",
+          draft_status: inboxDraftStatusForProposal(persistedProposals[0]?.status),
           processing_status: "processed",
           processed_at: new Date().toISOString(), locked_at: null, last_error: null,
           updated_at: new Date().toISOString(),
