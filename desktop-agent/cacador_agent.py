@@ -72,6 +72,7 @@ def execute(task):
     verify_active_application(app)
     results = []
     for action in actions:
+        request({"action": "heartbeat", "agentId": AGENT_ID})
         if not isinstance(action, dict):
             raise RuntimeError("Ação inválida.")
         verify_active_application(app)
