@@ -120,7 +120,10 @@ describe('WhatsApp channel-scoped brain credentials', () => {
   function configureChannel(channel: Record<string, unknown> | null, secret: string | null = 'channel-secret-key') {
     supabaseMock.channel = channel;
     supabaseMock.secret = secret;
-    const query = { select: vi.fn(() => query), eq: vi.fn(() => query), maybeSingle: vi.fn(async () => ({ data: supabaseMock.channel, error: null })) };
+    const query: { select: any; eq: any; maybeSingle: any } = {};
+    query.select = vi.fn(() => query);
+    query.eq = vi.fn(() => query);
+    query.maybeSingle = vi.fn(async () => ({ data: supabaseMock.channel, error: null }));
     supabaseMock.createClient.mockReturnValue({
       from: vi.fn(() => query),
       rpc: vi.fn(async () => ({ data: supabaseMock.secret, error: null })),
