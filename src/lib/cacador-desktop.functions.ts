@@ -91,9 +91,14 @@ export const approveCacadorDesktopTaskFn = createServerFn({ method: 'POST' })
     const ownerId = await owner();
     const admin = adminClient();
     const { data: task, error: taskError } = await admin.from('cacador_desktop_tasks')
-      .select('agent_id').eq('id', data.taskId).eq('owner_id', ownerId)
+      .select('agent_id,application_id').eq('id', data.taskId).eq('owner_id', ownerId)
       .eq('status', 'pending_approval').gt('expires_at', new Date().toISOString()).maybeSingle();
     if (taskError || !task) throw new Error('A tarefa expirou, já foi decidida ou não pertence a esta conta.');
+    if (!DESKTOP_APPLICATIONS.some(app => app.id === task.application_id)) {
+      const { data: activeApp, error: appError } = await admin.from('cacador_desktop_applications')
+        .select('id').eq('owner_id', ownerId).eq('application_id', task.application_id).eq('status', 'active').maybeSingle();
+      if (appError || !activeApp) throw new Error('A aplicação foi revogada ou já não está autorizada.');
+    }
     const { data: activeAgent, error: agentError } = await admin.from('cacador_desktop_agents')
       .select('id').eq('id', task.agent_id).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
     if (agentError || !activeAgent) throw new Error('O computador foi desligado ou revogado; não é possível aprovar esta tarefa.');
@@ -127,5 +132,17 @@ export const revokeCacadorDesktopAgentFn = createServerFn({ method: 'POST' })
       .eq('id', data.agentId).eq('owner_id', ownerId).eq('status', 'active')
       .select('id').maybeSingle();
     if (error || !revoked) throw new Error('O agente já foi revogado ou não pertence a esta conta.');
+    return { success: true };
+  });
+
+export const revokeCacadorDesktopApplicationFn = createServerFn({ method: 'POST' })
+  .inputValidator((input: unknown) => z.object({ applicationId: z.string().min(2).max(40) }).parse(input))
+  .handler(async ({ data }) => {
+    const ownerId = await owner();
+    const { data: revoked, error } = await adminClient().from('cacador_desktop_applications')
+      .update({ status: 'revoked', revoked_at: new Date().toISOString() })
+      .eq('owner_id', ownerId).eq('application_id', data.applicationId).eq('status', 'active')
+      .select('id').maybeSingle();
+    if (error || !revoked) throw new Error('A aplicação já foi revogada ou não pertence a esta conta.');
     return { success: true };
   });
