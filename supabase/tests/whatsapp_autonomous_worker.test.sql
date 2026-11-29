@@ -1,6 +1,6 @@
 begin;
 
-select plan(14);
+select plan(18);
 
 select has_function(
   'public',
@@ -186,6 +186,26 @@ select throws_ok(
 );
 
 reset role;
+
+select ok(
+  not has_function_privilege('authenticated', 'public.claim_whatsapp_inbox_messages(integer)', 'EXECUTE'),
+  'Authenticated users cannot execute the retired legacy claim RPC'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'public.complete_whatsapp_inbox_message(uuid)', 'EXECUTE'),
+  'Authenticated users cannot execute the retired legacy completion RPC'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'public.fail_whatsapp_inbox_message(uuid,text)', 'EXECUTE'),
+  'Authenticated users cannot execute the retired legacy failure RPC'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'public.skip_whatsapp_inbox_message(uuid,text)', 'EXECUTE'),
+  'Authenticated users cannot execute the retired legacy skip RPC'
+);
 
 select * from finish();
 
