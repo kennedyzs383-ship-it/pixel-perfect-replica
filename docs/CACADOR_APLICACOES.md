@@ -124,6 +124,7 @@ Num ambiente de teste, o proprietário escolhe entre pelo menos dois fornecedore
 
 - O runner suporta apenas Windows e LibreOffice, Shotcut e Blender. macOS, Linux e outras aplicações não estão habilitados.
 - As ações são limitadas a observar (captura local), clique por coordenadas, texto, teclas permitidas e espera curta. Não há ainda árvore de acessibilidade, OCR, reconhecimento visual automático nem planeamento de coordenadas pelo cérebro.
+- O campo `workspace_id` identifica a tarefa e o agente, mas ainda não cria um sandbox de ficheiros nem restringe os caminhos de gravação dentro das aplicações. O proprietário deve rever cuidadosamente ações como `CTRL+S` antes de aprovar.
 - As capturas de ecrã ficam no computador local e não são enviadas para o servidor.
 - O utilizador tem de abrir a aplicação e mantê-la em primeiro plano. O runner verifica o título da janela antes de cada ação; não abre programas, não ultrapassa autenticação/MFA/CAPTCHA e não contorna confirmações do software.
 - A instalação do runner é manual no computador Windows. O código e o painel estão na branch; não foi instalado no dispositivo do proprietário nem foi testado numa máquina Windows real.
