@@ -57,7 +57,19 @@ export const askCacadorWhatsAppWithMcpFn = createServerFn({ method: 'POST' })
     const ownerId = await getCacadorUserId(getRequest().headers);
     if (!ownerId) throw new Error('Inicia sessão no Caçador.');
     if (!data.channelId) throw new Error('A proposta WhatsApp não contém o canal de origem.');
-    const result = await askCacadorWhatsAppWithMcp(data.message, data.context, data.channelId, ownerId);
+    let enrichedContext = data.context || '';
+    const desktopUrl = process.env.SUPABASE_URL, desktopKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (desktopUrl && desktopKey) {
+      const desktopAdmin = createClient(desktopUrl, desktopKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data: agents } = await desktopAdmin.from('cacador_desktop_agents')
+        .select('id,label,platform').eq('owner_id', ownerId).eq('status', 'active').limit(5);
+      if (agents?.length) {
+        enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Agentes desktop ativos do proprietário (usar apenas estes IDs): ' + JSON.stringify(agents) + '. O workspace_id pode ser o próprio ID do agente.';
+      } else {
+        enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Não existe agente desktop ativo ligado a esta conta; não prepares tarefas desktop até o proprietário ligar um computador.';
+      }
+    }
+    const result = await askCacadorWhatsAppWithMcp(data.message, enrichedContext, data.channelId, ownerId);
     if (result.proposals.length) {
       const url = process.env.SUPABASE_URL;
       const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
