@@ -37,6 +37,12 @@ describe('Caçador MCP client', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ method: 'notifications/initialized' });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('id');
   });
+  it('requires authenticated owner context before preparing a desktop task', async () => {
+    await expect(callCacadorMcpTool({ serverId: 'cacador-desktop', toolName: 'prepare_desktop_task', arguments: {} }))
+      .rejects.toThrow('proprietário autenticado');
+    expect(supabaseMocks.from).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it('does not call a tool outside the server allowlist', async () => {
     await expect(callCacadorMcpTool({ serverId: 'docs', toolName: 'delete_all', arguments: {} })).rejects.toThrow('não está autorizada');
     expect(fetchMock).not.toHaveBeenCalled();
