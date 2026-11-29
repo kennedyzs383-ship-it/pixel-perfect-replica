@@ -181,7 +181,7 @@ export function CacadorWhatsAppCalling() {
         const transcription = await transcribeCacadorVoice({ data: { audioBase64: btoa(binary), mimeType: (blob.type || "audio/webm").split(";")[0].toLowerCase() } });
         if (!transcription.text.trim() || peerRef.current !== callPeer) return;
         setStatus("Cliente: " + transcription.text.slice(0, 150) + " — a preparar resposta…");
-        const answer = await askCacadorWithMcpFn({ data: { message: transcription.text, context: "Estás numa chamada WhatsApp em direto. Responde em português de Angola, de forma breve, natural e própria para ser dita em voz alta. Não afirmes que executaste ações externas sem autorização. Se o cliente pedir uma pessoa, informa que a chamada será encaminhada." } });
+        const answer = await askCacadorWithMcpFn({ data: { message: transcription.text, channelId: activeChannelIdRef.current || selectedChannelId, context: "Estás numa chamada WhatsApp em direto. Responde em português de Angola, de forma breve, natural e própria para ser dita em voz alta. Não afirmes que executaste ações externas sem autorização. Se o cliente pedir uma pessoa, informa que a chamada será encaminhada." } });
         if (!answer.answer?.trim()) throw new Error("O Z Router não devolveu uma resposta para a chamada.");
         if (peerRef.current !== callPeer) return;
         await speakToCustomer(answer.answer);
