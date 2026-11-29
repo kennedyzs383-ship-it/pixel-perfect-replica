@@ -35,8 +35,13 @@ Deno.serve(async request => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const tokenHash = await sha256(match[1]);
   if (body.action === "heartbeat") {
-    const { data, error } = await admin.rpc("heartbeat_cacador_desktop_agent", { p_agent_id: body.agentId, p_token_hash: tokenHash });
-    if (error || data !== true) return reply({ error: "Desktop agent was revoked or is not authorized" }, 401);
+    if (typeof body.taskId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.taskId)) {
+      return reply({ error: "Invalid running task ID" }, 400);
+    }
+    const { data, error } = await admin.rpc("heartbeat_cacador_desktop_agent", {
+      p_agent_id: body.agentId, p_token_hash: tokenHash, p_task_id: body.taskId,
+    });
+    if (error || data !== true) return reply({ error: "Desktop agent or application was revoked" }, 401);
     return reply({ active: true });
   }
   if (body.action === "claim") {
