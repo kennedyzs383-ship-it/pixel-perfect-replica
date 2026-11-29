@@ -295,6 +295,8 @@ Deno.serve(async (request: Request) => {
             description: proposal.description,
             arguments: proposal.arguments,
             channel_id: channel.id,
+            // Autonomous drafts may be reviewed after the dashboard has been closed.
+            expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           }));
           const { data: savedProposals, error: proposalError } = await admin
             .from("cacador_mcp_proposals")
