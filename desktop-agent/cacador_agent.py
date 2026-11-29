@@ -66,7 +66,7 @@ def execute(task):
             SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
             path = SCREENSHOT_DIR / ("cacador-" + uuid.uuid4().hex + ".png")
             pyautogui.screenshot().save(str(path))
-            results.append({"action": "observe", "screenshot": str(path), "screen": list(pyautogui.size())})
+            results.append({"action": "observe", "screenshotCaptured": True, "screen": list(pyautogui.size())})
         elif kind == "click":
             if "x" not in action or "y" not in action:
                 raise RuntimeError("Este runner só executa cliques por coordenadas aprovadas.")
