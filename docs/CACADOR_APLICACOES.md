@@ -89,3 +89,21 @@ O objetivo não se limita a aplicações com MCP ou CLI existente. O Caçador de
 ### Critério de aceitação adicional
 
 Demonstrar uma tarefa real numa aplicação sem MCP nem CLI, usando apenas a interface gráfica, em ambiente de teste isolado: abrir a aplicação, executar uma sequência simples, verificar o resultado, guardar no workspace e interromper corretamente quando a aprovação for necessária. A compatibilidade deve ser declarada por aplicação e sistema operativo; não prometer que qualquer software pode ser controlado automaticamente em todas as circunstâncias.
+
+
+## Seleção dinâmica do cérebro / fornecedor de IA pelo proprietário
+
+O controlo de aplicações e a escolha do cérebro são duas capacidades distintas. O Caçador pode usar a camada de controlo para operar software, enquanto o raciocínio é fornecido pelo cérebro que o proprietário selecionar.
+
+- O proprietário pode pedir, por exemplo: "Caçador, hoje usa Claude/Claude Code" ou selecionar outro fornecedor/plataforma disponível.
+- O Caçador deve consultar um catálogo de fornecedores realmente configurados e compatíveis, apresentar as opções disponíveis e ativar apenas a opção escolhida pelo proprietário.
+- O catálogo deve distinguir modelos via API, ferramentas de programação/agentes (por exemplo, Claude Code) e aplicações controláveis. Não tratar um produto de programação como se fosse automaticamente um endpoint de modelo/API.
+- Cada fornecedor declara tipo de integração, modelos/capacidades suportados, autenticação necessária, limites, custos quando conhecidos e estado de disponibilidade.
+- Credenciais são configuradas pelo proprietário em armazenamento seguro do servidor; nunca procurar, extrair ou reutilizar sessões, cookies, tokens ou credenciais locais de outras aplicações.
+- A seleção é explícita e auditável, com âmbito (cérebro global ou cérebro de um canal), versão/configuração e data. Não substituir silenciosamente o cérebro atual nem fazer fallback para outro fornecedor sem política aprovada.
+- Se o fornecedor pedido não estiver configurado ou não oferecer uma interface de integração suportada, explicar o requisito em falta e pedir ao proprietário que o ligue. Não afirmar que o Caçador consegue instalar, autenticar ou usar qualquer cérebro automaticamente.
+- O fornecedor escolhido fornece raciocínio; as ferramentas MCP, automação de browser e controlo visual fornecem execução. Nenhuma destas camadas ganha autoridade para ignorar permissões ou aprovações humanas.
+
+### Critério de aceitação para troca de cérebro
+
+Num ambiente de teste, o proprietário escolhe entre pelo menos dois fornecedores configurados; o Caçador confirma qual está ativo, encaminha a próxima tarefa para esse fornecedor, mantém as mesmas ferramentas e políticas de segurança, e não altera os outros canais. Uma opção não configurada deve ser apresentada como indisponível, sem troca automática.
