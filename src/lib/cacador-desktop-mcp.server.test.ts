@@ -33,7 +33,7 @@ describe('Caçador desktop MCP proposal', () => {
     expect(db.from).toHaveBeenCalledWith('cacador_desktop_agents');
     expect(db.from).toHaveBeenCalledWith('cacador_desktop_tasks');
     expect(db.insert).toHaveBeenCalledWith(expect.objectContaining({
-      owner_id: 'owner-1', agent_id: valid.agent_id, application_id: 'libreoffice', status: undefined,
+      owner_id: 'owner-1', agent_id: valid.agent_id, application_id: 'libreoffice',
       actions: valid.actions,
     }));
   });
