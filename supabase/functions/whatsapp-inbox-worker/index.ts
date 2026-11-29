@@ -355,13 +355,23 @@ Deno.serve(async (request: Request) => {
         const message = error instanceof Error ? error.message : "Unknown worker error";
         const attempts = row.attempt_count || 1, terminal = attempts >= 8;
         const delaySeconds = Math.min(3600, 5 * (2 ** Math.min(attempts, 10)));
-        await admin.from("whatsapp_inbox_messages").update({
+        const { data: retryRow, error: retryError } = await admin.from("whatsapp_inbox_messages").update({
           processing_status: terminal ? "failed" : "pending",
           next_attempt_at: terminal ? undefined : new Date(Date.now() + delaySeconds * 1000).toISOString(),
           locked_at: null, last_error: message.slice(0, 1000), updated_at: new Date().toISOString(),
         }).eq("id", row.id).eq("owner_id", channel.owner_id).eq("phone_number_id", channel.phone_number_id)
-          .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token);
-        retried++;
+          .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token)
+          .select("id").maybeSingle();
+        if (retryError) {
+          channelErrors++;
+          console.error("[whatsapp-inbox-worker] failed to persist retry state", row.message_id, retryError.message);
+        } else if (retryRow) {
+          retried++;
+        } else {
+          // Another worker reclaimed the expired lease. The stale worker must not
+          // count this as a retry or overwrite the newer claim's state.
+          console.warn("[whatsapp-inbox-worker] retry skipped because claim is no longer current", row.message_id);
+        }
         console.error("[whatsapp-inbox-worker] message processing failed", row.message_id, message);
       }
     }
