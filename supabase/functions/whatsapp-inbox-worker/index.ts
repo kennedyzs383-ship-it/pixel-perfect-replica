@@ -214,7 +214,7 @@ async function prepareDraft(message: string, context: string, customerPhone: str
       arguments: { to: customerPhone, message: answer },
     });
   }
-  return { answer, proposals: proposals.slice(0, 1) };
+  return { answer, proposals: proposals.slice(0, 20) };
 }
 
 Deno.serve(async (request: Request) => {
@@ -290,50 +290,37 @@ Deno.serve(async (request: Request) => {
         // the proposal IDs and display snapshot for durable recovery in the UI.
         let persistedProposals: ToolProposal[] = [];
         if (result.proposals.length) {
-          const proposalRows = result.proposals.map(proposal => ({
-            owner_id: channel.owner_id,
+          const proposalPayload = result.proposals.slice(0, 20).map(proposal => ({
             server_id: proposal.serverId,
             server_name: proposal.serverName,
             tool_name: proposal.toolName,
             description: proposal.description,
             arguments: proposal.arguments,
-            channel_id: channel.id,
-            source_inbox_message_id: row.id,
-            // Autonomous drafts may be reviewed after the dashboard has been closed.
-            expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           }));
-          // The inbox row is the idempotency key. If the worker crashed after the
-          // first insert, ignore the duplicate and recover the already-persisted row.
-          const { data: insertedProposals, error: proposalError } = await admin
-            .from("cacador_mcp_proposals")
-            .upsert(proposalRows, {
-              onConflict: "owner_id,channel_id,source_inbox_message_id",
-              ignoreDuplicates: true,
-            })
-            .select("id,server_id,server_name,tool_name,description,arguments,channel_id,status");
-          if (proposalError) throw new Error("Could not persist worker MCP proposals for approval");
-          let savedProposals = insertedProposals || [];
-          if (savedProposals.length === 0) {
-            const { data: recovered, error: recoveryError } = await admin
-              .from("cacador_mcp_proposals")
-              .select("id,server_id,server_name,tool_name,description,arguments,channel_id,status")
-              .eq("owner_id", channel.owner_id)
-              .eq("channel_id", channel.id)
-              .eq("source_inbox_message_id", row.id)
-              .limit(1);
-            if (recoveryError || !recovered?.length) throw new Error("Could not recover the existing inbox proposal after an idempotent retry");
-            savedProposals = recovered;
+          // One transaction locks the current inbox lease, persists the complete
+          // proposal batch once, and returns the original batch on worker retries.
+          const { data: savedProposals, error: proposalError } = await admin.rpc(
+            "persist_whatsapp_inbox_proposals",
+            {
+              p_owner_id: channel.owner_id,
+              p_channel_id: channel.id,
+              p_message_id: row.id,
+              p_claim_token: row.processing_claim_token,
+              p_proposals: proposalPayload,
+            },
+          );
+          if (proposalError || !Array.isArray(savedProposals) || savedProposals.length === 0) {
+            throw new Error("Could not persist or recover the complete inbox proposal batch");
           }
-          persistedProposals = savedProposals.map(proposal => ({
-            id: proposal.id,
-            serverId: proposal.server_id,
-            serverName: proposal.server_name,
-            toolName: proposal.tool_name,
-            description: proposal.description,
-            arguments: proposal.arguments,
-            channelId: proposal.channel_id,
-            status: proposal.status,
-          })) as ToolProposal[];
+          persistedProposals = savedProposals.map((proposal: Record<string, unknown>) => ({
+            id: String(proposal.id),
+            serverId: String(proposal.server_id),
+            serverName: String(proposal.server_name),
+            toolName: String(proposal.tool_name),
+            description: String(proposal.description || ""),
+            arguments: proposal.arguments as Record<string, unknown>,
+            status: String(proposal.status || "pending"),
+          }));
         }
         const { data: savedMessage, error: saveError } = await admin.from("whatsapp_inbox_messages").update({
           assistant_draft: result.answer || null, assistant_proposals: persistedProposals,
