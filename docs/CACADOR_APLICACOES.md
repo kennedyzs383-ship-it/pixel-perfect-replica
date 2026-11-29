@@ -63,3 +63,29 @@ O WhatsApp continua a ser um canal de entrada/saída, não um bypass de permiss�
 - Não alterar o worker WhatsApp nem permitir que ele execute MCP diretamente.
 - Não executar comandos arbitrários no servidor do proprietário.
 - Não instalar aplicações, ativar serviços remotos, alterar secrets ou fazer deploy automaticamente.
+
+
+## Controlo de aplicações sem MCP (requisito do proprietário)
+
+O objetivo não se limita a aplicações com MCP ou CLI existente. O Caçador deve poder trabalhar também com aplicações sem MCP, sem API pública e sem CLI nativa, desde que exista uma via técnica suportada para as controlar.
+
+### Estratégia por níveis
+
+1. **CLI/API nativa ou harness CLI-Anything:** preferir comandos estruturados que chamam a aplicação real. CLI-Anything pode gerar um harness para software analisável; não é um controlador universal já pronto para qualquer programa.
+2. **Automação de interface gráfica:** quando não existir CLI/API/harness viável, usar um runner de controlo de desktop com captura de ecrã, árvore de acessibilidade quando disponível, rato, teclado, foco de janela e espera/verificação de estado. Isto permite operar aplicações como um humano, mas depende do sistema operativo, permissões de acessibilidade, sessão gráfica e estabilidade da interface.
+3. **Automação de navegador:** para aplicações web, preferir automação DOM/browser com seletores e verificação de estado em vez de coordenadas de ecrã.
+4. **Bloqueio seguro:** se a aplicação exigir CAPTCHA, MFA, consentimento, uma ação não verificável ou uma permissão que não foi concedida, parar e pedir intervenção humana.
+
+### Contrato de execução visual
+
+- Executar num computador/VM/desktop runner explicitamente ligado pelo proprietário, não no browser do utilizador por suposição.
+- Separar sessões e workspaces por proprietário; não partilhar ecrãs, cookies, perfis ou ficheiros entre clientes.
+- Cada tarefa recebe objetivo, janela/aplicação autorizada, limites de ações e prazo.
+- Antes de uma ação irreversível ou externa, apresentar uma proposta com aplicação, janela, ação e impacto; exigir aprovação explícita.
+- Após cada ação importante, observar novamente o ecrã/estado e confirmar o resultado; não assumir sucesso apenas porque um clique foi enviado.
+- Bloquear ações fora da aplicação autorizada, elevação de privilégios, gestão de contas, pagamentos, publicação, envio de mensagens/chamadas e eliminação em massa sem aprovação específica.
+- Manter registo auditável de ações e resultados, ocultando credenciais e dados privados desnecessários.
+
+### Critério de aceitação adicional
+
+Demonstrar uma tarefa real numa aplicação sem MCP nem CLI, usando apenas a interface gráfica, em ambiente de teste isolado: abrir a aplicação, executar uma sequência simples, verificar o resultado, guardar no workspace e interromper corretamente quando a aprovação for necessária. A compatibilidade deve ser declarada por aplicação e sistema operativo; não prometer que qualquer software pode ser controlado automaticamente em todas as circunstâncias.
