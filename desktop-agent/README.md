@@ -8,8 +8,16 @@ O agente liga-se ao endpoint Supabase por HTTPS e consulta tarefas da conta. Só
 2. Cria um ambiente virtual: `python -m venv .venv`.
 3. Ativa-o e instala: `python -m pip install -r requirements.txt`.
 4. Define as variáveis de ambiente abaixo com os valores apresentados ao criar o agente no Caçador.
-5. Abre LibreOffice, Shotcut ou Blender e deixa a respetiva janela em primeiro plano.
-6. Executa `python cacador_agent.py`.
+5. Define as variáveis numa janela PowerShell (substitui os valores pelos dados mostrados no painel e pelo URL HTTPS do teu projeto):
+
+   ```powershell
+   $env:CACADOR_SUPABASE_URL="https://<project-ref>.supabase.co"
+   $env:CACADOR_DESKTOP_AGENT_ID="<agent-id>"
+   $env:CACADOR_DESKTOP_AGENT_TOKEN="<token-mostrado-uma-vez>"
+   ```
+
+6. Abre LibreOffice, Shotcut ou Blender e deixa a respetiva janela em primeiro plano.
+7. Executa `python cacador_agent.py`.
 
 ## Variáveis
 
