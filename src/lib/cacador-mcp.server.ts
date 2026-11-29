@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import type { WhatsAppChannelCredentials } from './cacador-whatsapp-mcp.server';
 import { callWhatsAppMcpTool, listWhatsAppMcpTools } from './cacador-whatsapp-mcp.server';
+import { CACADOR_DESKTOP_MCP_TOOLS, prepareCacadorDesktopTaskFromMcp } from './cacador-desktop-mcp.server';
 
 type McpServerConfig = { id: string; name: string; url: string; tokenEnv?: string; allowedTools: string[] };
 type JsonRpcResponse = { result?: { tools?: Array<{ name: string; description?: string; inputSchema?: unknown }>; content?: Array<{ type?: string; text?: string }>; isError?: boolean }; error?: { message?: string } };
@@ -65,6 +66,7 @@ export async function listCacadorMcpTools() {
   }));
   return [
     { id: 'whatsapp-meta', name: 'WhatsApp Cloud API · MCP integrado', connected: true, tools: listWhatsAppMcpTools() },
+    { id: 'cacador-desktop', name: 'Controlo de aplicações desktop · agente local', connected: true, tools: CACADOR_DESKTOP_MCP_TOOLS },
     ...results,
   ];
 }
@@ -125,6 +127,10 @@ export async function executeCacadorMcpProposal(proposalId: string, ownerId: str
 
 export async function callCacadorMcpTool(input: unknown, context?: { ownerId?: string }) {
   const data = ToolCallSchema.parse(input);
+  if (data.serverId === 'cacador-desktop') {
+    if (!context?.ownerId) throw new Error('É necessário identificar o proprietário autenticado antes de preparar uma tarefa desktop.');
+    return prepareCacadorDesktopTaskFromMcp(data.arguments, context.ownerId);
+  }
   if (data.serverId === 'whatsapp-meta') {
     if (!context?.ownerId) throw new Error('É necessário identificar o proprietário autenticado antes de usar o WhatsApp MCP.');
     let credentials: WhatsAppChannelCredentials | undefined;
