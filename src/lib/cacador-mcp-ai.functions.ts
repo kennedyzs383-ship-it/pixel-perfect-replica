@@ -33,6 +33,9 @@ export const askCacadorWithMcpFn = createServerFn({ method: 'POST' })
       } else {
         enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Não existe agente desktop ativo ligado a esta conta; não prepares tarefas desktop até o proprietário ligar um computador.';
       }
+      const { data: apps } = await desktopAdmin.from('cacador_desktop_applications')
+        .select('application_id,display_name,window_title_contains').eq('owner_id', ownerId).eq('status', 'active').limit(20);
+      if (apps?.length) enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Aplicações Windows adicionais registadas pelo proprietário (IDs autorizados e título da janela a verificar): ' + JSON.stringify(apps) + '.';
     }
     const result = await askCacadorWithMcp(data.message, enrichedContext, data.channelId);
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -68,6 +71,9 @@ export const askCacadorWhatsAppWithMcpFn = createServerFn({ method: 'POST' })
       } else {
         enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Não existe agente desktop ativo ligado a esta conta; não prepares tarefas desktop até o proprietário ligar um computador.';
       }
+      const { data: apps } = await desktopAdmin.from('cacador_desktop_applications')
+        .select('application_id,display_name,window_title_contains').eq('owner_id', ownerId).eq('status', 'active').limit(20);
+      if (apps?.length) enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Aplicações Windows adicionais registadas pelo proprietário (IDs autorizados e título da janela a verificar): ' + JSON.stringify(apps) + '.';
     }
     const result = await askCacadorWhatsAppWithMcp(data.message, enrichedContext, data.channelId, ownerId);
     if (result.proposals.length) {
