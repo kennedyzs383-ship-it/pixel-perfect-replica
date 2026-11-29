@@ -58,7 +58,10 @@ describe('Caçador MCP client', () => {
   });
   it('ignores HTTP MCP endpoints in production', async () => {
     vi.stubEnv('CACADOR_MCP_SERVERS_JSON', JSON.stringify([{ id: 'unsafe', name: 'Unsafe', url: 'http://127.0.0.1:1234', allowedTools: ['x'] }]));
-    expect(await listCacadorMcpTools()).toMatchObject([{ id: 'whatsapp-meta', connected: true }]);
+    expect(await listCacadorMcpTools()).toMatchObject([
+      { id: 'whatsapp-meta', connected: true },
+      { id: 'cacador-desktop', connected: true, tools: [{ name: 'prepare_desktop_task' }] },
+    ]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
