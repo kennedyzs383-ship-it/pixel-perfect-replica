@@ -72,6 +72,7 @@ export const createCacadorDesktopTaskFn = createServerFn({ method: 'POST' })
       titleFragment = customApp.window_title_contains;
       enabledIds = [...enabledIds, customApp.application_id];
     }
+    if (typeof titleFragment !== 'string' || !titleFragment.trim()) throw new Error('Não foi possível resolver o título da janela autorizado para esta aplicação.');
     const task = validateDesktopTask({
       applicationId: data.applicationId, objective: data.objective,
       workspaceId: data.workspaceId, actions: data.actions,
