@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import { Button } from '@/components/ui/button';
+import { approveCacadorDesktopTaskFn, createCacadorDesktopAgentFn, createCacadorDesktopTaskFn, rejectCacadorDesktopTaskFn, revokeCacadorDesktopAgentFn } from '@/lib/cacador-desktop.functions';
+import { Monitor, ShieldCheck, Copy, RefreshCw, XCircle, CheckCircle2 } from 'lucide-react';
+
+type Agent = { id: string; label: string; platform: string; status: string; last_seen_at?: string | null };
+type Task = { id: string; application_id: string; objective: string; status: string; created_at: string; expires_at: string; actions: unknown[] };
+
+export function CacadorDesktopPanel() {
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [label, setLabel] = useState('O meu computador');
+  const [platform, setPlatform] = useState<'windows' | 'macos' | 'linux'>('windows');
+  const [selectedAgent, setSelectedAgent] = useState('');
+  const [applicationId, setApplicationId] = useState('libreoffice');
+  const [objective, setObjective] = useState('Criar um rascunho no documento aberto');
+  const [actionsJson, setActionsJson] = useState('[\\n  { "type": "observe" }\\n]');
+  const [oneTimeToken, setOneTimeToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const refresh = async () => {
+    setBusy(true); setMessage('');
+    try {
+      const [agentResult, taskResult] = await Promise.all([
+        supabase.from('cacador_desktop_agents').select('id,label,platform,status,last_seen_at').order('created_at', { ascending: false }),
+        supabase.from('cacador_desktop_tasks').select('id,application_id,objective,status,created_at,expires_at,actions').order('created_at', { ascending: false }).limit(30),
+      ]);
+      if (agentResult.error) throw agentResult.error;
+      if (taskResult.error) throw taskResult.error;
+      const nextAgents = (agentResult.data ?? []) as Agent[];
+      setAgents(nextAgents); setTasks((taskResult.data ?? []) as Task[]);
+      setSelectedAgent(current => nextAgents.some(agent => agent.id === current && agent.status === 'active') ? current : (nextAgents.find(agent => agent.status === 'active')?.id ?? ''));
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível atualizar os agentes desktop.'); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => { void refresh(); }, []);
+
+  const createAgent = async () => {
+    if (!label.trim() || busy) return;
+    setBusy(true); setMessage(''); setOneTimeToken('');
+    try {
+      const result = await createCacadorDesktopAgentFn({ data: { label: label.trim(), platform } });
+      setOneTimeToken(result.token);
+      setSelectedAgent(result.agent.id);
+      setMessage('Agente registado. Copia o token agora: não voltará a ser mostrado.');
+      await refresh();
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível criar o agente.'); }
+    finally { setBusy(false); }
+  };
+  const createTask = async () => {
+    if (!selectedAgent || !objective.trim() || busy) return;
+    let actions: unknown;
+    try { actions = JSON.parse(actionsJson); } catch { setMessage('As ações têm de estar em JSON válido.'); return; }
+    if (!Array.isArray(actions)) { setMessage('As ações têm de ser uma lista JSON.'); return; }
+    setBusy(true); setMessage('');
+    try {
+      await createCacadorDesktopTaskFn({ data: { agentId: selectedAgent, applicationId, objective: objective.trim(), workspaceId: selectedAgent, actions } });
+      setMessage('Tarefa guardada como pendente. Ainda não foi enviada ao computador.');
+      await refresh();
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível preparar a tarefa.'); }
+    finally { setBusy(false); }
+  };
+  const decide = async (taskId: string, approve: boolean) => {
+    setBusy(true); setMessage('');
+    try {
+      if (approve) await approveCacadorDesktopTaskFn({ data: { taskId } });
+      else await rejectCacadorDesktopTaskFn({ data: { taskId } });
+      setMessage(approve ? 'Tarefa aprovada e colocada na fila do agente.' : 'Tarefa rejeitada.');
+      await refresh();
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível atualizar a tarefa.'); }
+    finally { setBusy(false); }
+  };
+  const revoke = async (agentId: string) => {
+    if (!window.confirm('Revogar este agente? Deixará de poder receber tarefas novas.')) return;
+    setBusy(true);
+    try { await revokeCacadorDesktopAgentFn({ data: { agentId } }); setOneTimeToken(''); await refresh(); }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível revogar o agente.'); }
+    finally { setBusy(false); }
+  };
+
+  return <section className='space-y-4 rounded-lg border border-border p-4' aria-label='Controlo de aplicações desktop'>
+    <div className='flex items-center justify-between gap-3'><div><div className='flex items-center gap-2'><Monitor className='size-5'/><h3 className='text-sm font-semibold'>Controlo de aplicações sem MCP</h3></div><p className='mt-1 text-xs text-muted-foreground'>Liga um computador teu. As tarefas só chegam ao agente depois da tua aprovação explícita.</p></div><Button size='sm' variant='outline' onClick={() => void refresh()} disabled={busy}><RefreshCw className={busy ? 'animate-spin' : ''}/>Atualizar</Button></div>
+    <div className='flex items-start gap-2 rounded-md bg-muted/50 p-3 text-xs'><ShieldCheck className='size-4 shrink-0'/><span>O agente usa um token individual revogável. O servidor guarda apenas o hash. Não executa shell nem inicia aplicações; confirma a janela ativa e limita as ações ao contrato aprovado.</span></div>
+    <div className='grid gap-2 sm:grid-cols-3'>
+      <label className='space-y-1 text-xs'>Nome do computador<input className='w-full rounded-md border border-input bg-background p-2' value={label} onChange={event => setLabel(event.target.value)} maxLength={80}/></label>
+      <label className='space-y-1 text-xs'>Sistema operativo<select className='w-full rounded-md border border-input bg-background p-2' value={platform} onChange={event => setPlatform(event.target.value as typeof platform)}><option value='windows'>Windows (runner inicial)</option><option value='macos' disabled>macOS (em preparação)</option><option value='linux' disabled>Linux (em preparação)</option></select></label>
+      <div className='flex items-end'><Button size='sm' onClick={() => void createAgent()} disabled={busy || !label.trim()}>Registar computador</Button></div>
+    </div>
+    {oneTimeToken && <div className='space-y-2 rounded-md border border-amber-500/40 p-3'><b className='text-xs'>Token apresentado uma única vez</b><code className='block break-all rounded bg-muted p-2 text-xs'>{oneTimeToken}</code><Button size='sm' variant='outline' onClick={() => void navigator.clipboard.writeText(oneTimeToken)}><Copy/>Copiar token</Button><p className='text-xs text-muted-foreground'>Guarda-o num gestor de segredos. Não o publiques nem o envies a terceiros.</p></div>}
+    {agents.length > 0 && <div className='space-y-2'><b className='text-xs'>Computadores ligados</b>{agents.map(agent => <div key={agent.id} className='flex items-center gap-2 rounded-md border border-border p-2 text-xs'><Monitor className='size-4'/><span className='min-w-0 flex-1'><b>{agent.label}</b><span className='block text-muted-foreground'>{agent.platform} · {agent.status}{agent.last_seen_at ? ' · visto ' + new Date(agent.last_seen_at).toLocaleString('pt-PT') : ' · ainda sem ligação'}</span></span>{agent.status === 'active' && <Button size='sm' variant='ghost' disabled={busy} onClick={() => void revoke(agent.id)}><XCircle/>Revogar</Button>}</div>)}</div>}
+    <div className='space-y-2 rounded-md border border-border p-3'><b className='text-xs'>Preparar uma tarefa</b><div className='grid gap-2 sm:grid-cols-2'><label className='space-y-1 text-xs'>Computador<select className='w-full rounded-md border border-input bg-background p-2' value={selectedAgent} onChange={event => setSelectedAgent(event.target.value)}><option value=''>Selecionar agente</option>{agents.filter(agent => agent.status === 'active').map(agent => <option key={agent.id} value={agent.id}>{agent.label}</option>)}</select></label><label className='space-y-1 text-xs'>Aplicação<select className='w-full rounded-md border border-input bg-background p-2' value={applicationId} onChange={event => setApplicationId(event.target.value)}><option value='libreoffice'>LibreOffice</option><option value='shotcut'>Shotcut</option><option value='blender'>Blender</option></select></label></div><label className='block space-y-1 text-xs'>Objetivo<input className='w-full rounded-md border border-input bg-background p-2' value={objective} onChange={event => setObjective(event.target.value)} maxLength={500}/></label><label className='block space-y-1 text-xs'>Ações permitidas (JSON)<textarea className='min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono text-xs' value={actionsJson} onChange={event => setActionsJson(event.target.value)}/></label><Button size='sm' onClick={() => void createTask()} disabled={busy || !selectedAgent || !objective.trim()}>Guardar para aprovação</Button></div>
+    {tasks.length > 0 && <div className='space-y-2'><b className='text-xs'>Fila e histórico recente</b>{tasks.map(task => <div key={task.id} className='space-y-2 rounded-md border border-border p-3'><div className='flex items-center gap-2 text-xs'><b>{task.application_id}</b><span className='ml-auto rounded bg-muted px-2 py-1'>{task.status}</span></div><p className='text-xs'>{task.objective}</p>{task.status === 'pending_approval' && <div className='flex gap-2'><Button size='sm' disabled={busy} onClick={() => void decide(task.id,true)}><CheckCircle2/>Aprovar tarefa</Button><Button size='sm' variant='outline' disabled={busy} onClick={() => void decide(task.id,false)}>Rejeitar</Button></div>}{task.status === 'queued' && <p className='text-xs text-muted-foreground'>Aprovada; aguarda o agente local.</p>}{task.status === 'completed' && <p className='text-xs text-muted-foreground'>Concluída pelo agente.</p>}</div>)}</div>}
+    {message && <p className='text-xs' role='status'>{message}</p>}
+    <p className='text-xs text-muted-foreground'>Runner inicial: Windows, LibreOffice, Shotcut e Blender. O agente local está no repositório em <code>desktop-agent/</code>. macOS/Linux e aplicações adicionais ainda não estão disponíveis nesta primeira versão.</p>
+  </section>;
+}
