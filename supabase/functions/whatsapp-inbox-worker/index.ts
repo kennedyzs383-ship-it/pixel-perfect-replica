@@ -282,14 +282,52 @@ Deno.serve(async (request: Request) => {
           ...(item.assistant_draft ? ["Caçador (rascunho anterior, ainda não enviado): " + String(item.assistant_draft).slice(0, 4000)] : []),
         ]).join("\\n");
         const result = await prepareDraft(incoming, context, row.from_phone, brain);
-        const { error: saveError } = await admin.from("whatsapp_inbox_messages").update({
-          assistant_draft: result.answer || null, assistant_proposals: result.proposals,
+        // Persist every worker-created action in the same server-owned proposal
+        // ledger used by the interactive MCP approval flow. The inbox keeps only
+        // the proposal IDs and display snapshot for durable recovery in the UI.
+        let persistedProposals: ToolProposal[] = [];
+        if (result.proposals.length) {
+          const proposalRows = result.proposals.map(proposal => ({
+            owner_id: channel.owner_id,
+            server_id: proposal.serverId,
+            server_name: proposal.serverName,
+            tool_name: proposal.toolName,
+            description: proposal.description,
+            arguments: proposal.arguments,
+            channel_id: channel.id,
+          }));
+          const { data: savedProposals, error: proposalError } = await admin
+            .from("cacador_mcp_proposals")
+            .insert(proposalRows)
+            .select("id,server_id,server_name,tool_name,description,arguments,channel_id");
+          if (proposalError || !savedProposals) throw new Error("Could not persist worker MCP proposals for approval");
+          persistedProposals = savedProposals.map(proposal => ({
+            id: proposal.id,
+            serverId: proposal.server_id,
+            serverName: proposal.server_name,
+            toolName: proposal.tool_name,
+            description: proposal.description,
+            arguments: proposal.arguments,
+            channelId: proposal.channel_id,
+          })) as ToolProposal[];
+        }
+        const { data: savedMessage, error: saveError } = await admin.from("whatsapp_inbox_messages").update({
+          assistant_draft: result.answer || null, assistant_proposals: persistedProposals,
           draft_status: "pending_approval", processing_status: "processed",
           processed_at: new Date().toISOString(), locked_at: null, last_error: null,
           updated_at: new Date().toISOString(),
         }).eq("id", row.id).eq("owner_id", channel.owner_id).eq("phone_number_id", channel.phone_number_id)
-          .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token);
-        if (saveError) throw saveError;
+          .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token)
+          .select("id").maybeSingle();
+        if (saveError || !savedMessage) {
+          if (persistedProposals.length) {
+            await admin.from("cacador_mcp_proposals").delete()
+              .eq("owner_id", channel.owner_id).eq("status", "pending")
+              .in("id", persistedProposals.map(proposal => proposal.id));
+          }
+          if (saveError) throw saveError;
+          throw new Error("Worker claim expired before the inbox result could be committed");
+        }
         processed++;
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown worker error";
