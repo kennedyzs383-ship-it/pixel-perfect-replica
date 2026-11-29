@@ -1,6 +1,6 @@
 begin;
 
-select plan(21);
+select plan(25);
 
 select has_function(
   'public',
@@ -183,6 +183,19 @@ select is(
   'One inbox message has exactly the two persisted approval proposals'
 );
 
+select throws_ok(
+  $q$select * from public.persist_whatsapp_inbox_proposals(
+    '11111111-1111-4111-8111-111111111111',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'aaaaaaaa-0000-4000-8000-000000000001',
+    (select original_token from worker_claim_snapshot),
+    '[{"server_id":"crm","server_name":"CRM","tool_name":"create_note","description":"stale","arguments":{"text":"stale"}}]'::jsonb
+  )$q$,
+  '40001',
+  'Inbox message claim is no longer current',
+  'A stale worker cannot persist proposals after its lease has been replaced'
+);
+
 create temporary table stale_worker_writes (id uuid);
 grant insert, select on stale_worker_writes to service_role;
 
@@ -225,6 +238,21 @@ select throws_ok(
 );
 
 reset role;
+
+select ok(
+  not has_function_privilege('anon', 'public.persist_whatsapp_inbox_proposals(uuid,uuid,uuid,uuid,jsonb)', 'EXECUTE'),
+  'Anonymous users cannot persist autonomous WhatsApp proposals'
+);
+
+select ok(
+  not has_function_privilege('authenticated', 'public.persist_whatsapp_inbox_proposals(uuid,uuid,uuid,uuid,jsonb)', 'EXECUTE'),
+  'Browser users cannot persist autonomous WhatsApp proposals'
+);
+
+select ok(
+  has_function_privilege('service_role', 'public.persist_whatsapp_inbox_proposals(uuid,uuid,uuid,uuid,jsonb)', 'EXECUTE'),
+  'Only the service role can persist autonomous WhatsApp proposal batches'
+);
 
 select ok(
   not has_function_privilege('authenticated', 'public.claim_whatsapp_inbox_messages(integer)', 'EXECUTE'),
