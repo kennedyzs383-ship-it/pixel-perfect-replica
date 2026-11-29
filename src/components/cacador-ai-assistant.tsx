@@ -299,9 +299,11 @@ export function CacadorAIAssistant() {
         .map(line => line.role.toUpperCase() + ": " + line.text).join("\n") +
         "\nResultado da ferramenta:\n" + String(toolOutput).slice(0, 12000);
       if (proposal.origin === "whatsapp") {
+        if (!proposal.channelId) throw new Error("A proposta WhatsApp não tem um canal de origem válido; não vou encaminhar o resultado para outro cérebro.");
         const summary = await askCacadorWhatsAppWithMcpFn({ data: {
           message: "A ferramenta " + proposal.toolName + " foi executada com aprovação humana. Analisa o resultado e responde ao cliente de forma clara. Se houve erro, explica-o sem afirmar sucesso. Não executes novas ações sem aprovação.",
           context: summaryContext,
+          channelId: proposal.channelId,
         } });
         if (summary.proposals.length) {
           setMcpProposals(current => [...current, ...(summary.proposals as McpProposal[]).map(item => ({
