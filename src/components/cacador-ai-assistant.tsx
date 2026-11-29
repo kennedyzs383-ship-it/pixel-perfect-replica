@@ -4,14 +4,14 @@ import { askCacadorLocalAI, loadCacadorLocalAI, type LocalAIProgress } from "@/l
 import { askCacadorAI } from "@/lib/cacador-ai.functions";
 import { askCacadorWithMcpFn, askCacadorWhatsAppWithMcpFn } from "@/lib/cacador-mcp-ai.functions";
 import { transcribeCacadorVoice } from "@/lib/cacador-voice.functions";
-import { executeCacadorMcpTool } from "@/lib/cacador-mcp.functions";
+import { executeCacadorMcpProposalFn, rejectCacadorMcpProposalFn } from "@/lib/cacador-mcp.functions";
 import { askOllama, type CacadorProvider } from "@/lib/cacador-ai-providers";
 import { supabase } from "@/integrations/supabase/client";
 import { Bot, Mic, MicOff, Send, Volume2, VolumeX, Sparkles, ExternalLink, WandSparkles, Wrench, ShieldCheck } from "lucide-react";
 
 type ChatLine = { role: "user" | "assistant"; text: string; sender?: string; conversationId?: string };
 type IncomingWhatsAppMessage = { message_id: string; from: string; text: string; contact_name?: string | null; phone_number_id?: string };
-type McpProposal = { id: string; serverId: string; serverName: string; toolName: string; description: string; arguments: Record<string, unknown>; origin?: "whatsapp"; conversationId?: string; inboxMessageId?: string };
+type McpProposal = { id: string; serverId: string; serverName: string; toolName: string; description: string; arguments: Record<string, unknown>; channelId?: string; origin?: "whatsapp"; conversationId?: string; inboxMessageId?: string };
 const CHAT_STORAGE_KEY = "nuvem-cacador-chat-v1";
 async function whatsappMediaBlob(mediaId: string, messageId: string): Promise<Blob> {
   const { data, error } = await supabase.functions.invoke("whatsapp-media", {
@@ -280,8 +280,8 @@ export function CacadorAIAssistant() {
           const restored = storedProposals.flatMap(item => {
             if (!item || typeof item !== "object" || Array.isArray(item)) return [];
             const proposal = item as unknown as McpProposal;
-            if (typeof proposal.id !== "string" || typeof proposal.serverId !== "string" ||
-                typeof proposal.toolName !== "string" || !proposal.arguments || typeof proposal.arguments !== "object") return [];
+            if (typeof proposal.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proposal.id) ||
+                typeof proposal.serverId !== "string" || typeof proposal.toolName !== "string" || !proposal.arguments || typeof proposal.arguments !== "object") return [];
             return [{ ...proposal, origin: "whatsapp" as const, conversationId, inboxMessageId: draft.id }];
           });
           if (restored.length) setMcpProposals(previous => [
@@ -367,14 +367,17 @@ export function CacadorAIAssistant() {
   };
 
   const rejectMcpProposal = async (proposal: McpProposal) => {
-    if (proposal.inboxMessageId) {
-      const { data: rejected, error } = await supabase.rpc("set_whatsapp_inbox_draft_status", {
-        p_id: proposal.inboxMessageId, p_status: "rejected",
-      });
-      if (error || !rejected) {
-        setAiError(error?.message || "A proposta já não está pendente ou não pertence a esta conta.");
-        return;
+    try {
+      await rejectCacadorMcpProposalFn({ data: { proposalId: proposal.id } });
+      if (proposal.inboxMessageId) {
+        const { data: rejected, error } = await supabase.rpc("set_whatsapp_inbox_draft_status", {
+          p_id: proposal.inboxMessageId, p_status: "rejected",
+        });
+        if (error || !rejected) throw error || new Error("A proposta já não está pendente ou não pertence a esta conta.");
       }
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "Não foi possível rejeitar a proposta.");
+      return;
     }
     setMcpProposals(current => current.filter(item => item.id !== proposal.id));
     setMessages(previous => [...previous, {
@@ -391,14 +394,14 @@ export function CacadorAIAssistant() {
     let approvalPersisted = false;
     let toolExecuted = false;
     try {
+      const result = await executeCacadorMcpProposalFn({ data: { proposalId: proposal.id } });
       if (proposal.inboxMessageId) {
         const { data: acknowledged, error: approvalError } = await supabase.rpc("set_whatsapp_inbox_draft_status", {
           p_id: proposal.inboxMessageId, p_status: "approved",
         });
-        if (approvalError || !acknowledged) throw approvalError || new Error("A proposta já não está pendente ou não pertence a esta conta.");
-        approvalPersisted = true;
+        if (approvalError || !acknowledged) throw approvalError || new Error("A proposta foi executada, mas não foi possível atualizar o estado da inbox.");
       }
-      const result = await executeCacadorMcpTool({ data: { serverId: proposal.serverId, toolName: proposal.toolName, arguments: proposal.arguments } });
+      approvalPersisted = true;
       if (result.isError) throw new Error(result.content || "A ferramenta devolveu um erro.");
       toolExecuted = true;
       const toolOutput = result.content || JSON.stringify(result);
