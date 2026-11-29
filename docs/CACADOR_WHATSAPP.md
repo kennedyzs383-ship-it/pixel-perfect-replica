@@ -221,3 +221,13 @@ Esta secção atualiza e prevalece sobre limitações descritas em secções ant
 - A migration `20261128000600_cacador_mcp_proposals.sql` e os testes pgTAP foram adicionados à branch. O CI para o HEAD atual ainda está em execução.
 
 **Limitações operacionais que permanecem:** não houve chamadas reais à Meta nem testes com tokens/telefones de produção; a configuração do número, permissões de Calling, templates aprovados, webhook, TTS e credenciais por canal têm de ser concluídos e verificados no ambiente do proprietário. Não foram aplicadas migrations remotas, configuradas secrets, ativado cron, feito deploy ou merge.
+
+
+### Continuidade do worker e aprovação MCP persistente
+
+- As propostas preparadas pelo worker autónomo são agora inseridas em `cacador_mcp_proposals`, com o proprietário e o `channel_id` verificado do canal de origem.
+- A inbox guarda os IDs persistidos e o snapshot necessário para recuperar a proposta no painel; não usa IDs temporários devolvidos pelo modelo como autorização de execução.
+- Aprovar/rejeitar passa pelo servidor e pelo registo de propostas MCP: a execução recebe apenas o UUID persistido, deriva o proprietário da sessão autenticada, faz claim de uma proposta pendente e usa os argumentos guardados no servidor.
+- A execução de propostas WhatsApp recupera o token Meta do Vault apenas após validar propriedade e estado ativo do canal.
+- Propostas do worker ficam disponíveis para revisão durante 24 horas. Propostas antigas com IDs temporários não são tratadas como propostas executáveis.
+- O worker continua sem executar ferramentas ou enviar mensagens; apenas prepara e persiste ações para aprovação humana.
