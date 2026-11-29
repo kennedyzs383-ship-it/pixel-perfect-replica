@@ -6,7 +6,7 @@ const validTask = {
   applicationId: 'libreoffice',
   objective: 'Criar um rascunho de documento',
   workspaceId: 'owner_workspace_01',
-  actions: [{ type: 'observe' }, { type: 'click', target: 'toolbar.new-document' }, { type: 'type', text: 'Rascunho' }, { type: 'press', key: 'CTRL+S' }],
+  actions: [{ type: 'observe' }, { type: 'click', x: 240, y: 120 }, { type: 'type', text: 'Rascunho' }, { type: 'press', key: 'CTRL+S' }],
 };
 
 describe('Caçador desktop task contract', () => {
@@ -40,8 +40,8 @@ describe('Caçador desktop task contract', () => {
     expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'click', x: 2.5, y: 4 }] }, enabled)).toThrow('coordenadas');
   });
 
-  it('rejects malformed workspace identifiers and click targets', () => {
+  it('rejects malformed workspace identifiers and unsupported click targets', () => {
     expect(() => validateDesktopTask({ ...validTask, workspaceId: '../outside' }, enabled)).toThrow('Workspace inválido');
-    expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'click', target: '../../etc/passwd' }] }, enabled)).toThrow('identificador');
+    expect(() => validateDesktopTask({ ...validTask, actions: [{ type: 'click', target: '../../etc/passwd' }] }, enabled)).toThrow('coordenadas');
   });
 });
