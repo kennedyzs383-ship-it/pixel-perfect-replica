@@ -32,7 +32,7 @@ begin
   if p_owner_id is null or p_phone_number_id is null or length(p_phone_number_id) not between 5 and 30 then
     raise exception 'A valid owner and Business phone number are required' using errcode = '22023';
   end if;
-  if p_limit < 1 or p_limit > 20 then
+  if p_limit is null or p_limit < 1 or p_limit > 20 then
     raise exception 'p_limit must be between 1 and 20' using errcode = '22023';
   end if;
 
@@ -123,7 +123,7 @@ begin
   if p_owner_id is null or p_phone_number_id is null or length(p_phone_number_id) not between 5 and 30 then
     raise exception 'A valid owner and Business phone number are required' using errcode = '22023';
   end if;
-  if p_limit < 1 or p_limit > 20 then
+  if p_limit is null or p_limit < 1 or p_limit > 20 then
     raise exception 'p_limit must be between 1 and 20' using errcode = '22023';
   end if;
 
