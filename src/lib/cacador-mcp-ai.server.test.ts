@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const supabaseMock = vi.hoisted(() => ({ channel: null as any, secret: null as any, createClient: vi.fn() }));
+vi.mock('@supabase/supabase-js', () => ({ createClient: supabaseMock.createClient }));
+
 vi.mock('./cacador-mcp.server', () => ({
   listCacadorMcpTools: vi.fn(async () => [{ id: 'docs', name: 'Documentos', connected: true, tools: [{ name: 'search_docs', description: 'Pesquisa documentos', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }] }, { id: 'whatsapp-meta', name: 'WhatsApp Cloud API · MCP integrado', connected: true, tools: [{ name: 'send_text_message', description: 'Envia mensagem WhatsApp individual com aprovação humana.', inputSchema: { type: 'object', properties: { to: { type: 'string' }, message: { type: 'string' } }, required: ['to', 'message'] } }] }]),
 }));
@@ -108,6 +111,42 @@ describe('WhatsApp-only brain selection', () => {
       undefined,
       '22222222-2222-4222-8222-222222222222',
     )).rejects.toThrow('A conversa WhatsApp exige um canal e proprietário autenticados.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('WhatsApp channel-scoped brain credentials', () => {
+  function configureChannel(channel: Record<string, unknown> | null, secret: string | null = 'channel-secret-key') {
+    supabaseMock.channel = channel;
+    supabaseMock.secret = secret;
+    const query = { select: vi.fn(() => query), eq: vi.fn(() => query), maybeSingle: vi.fn(async () => ({ data: supabaseMock.channel, error: null })) };
+    supabaseMock.createClient.mockReturnValue({
+      from: vi.fn(() => query),
+      rpc: vi.fn(async () => ({ data: supabaseMock.secret, error: null })),
+    });
+  }
+
+  it('uses the provider, model and secret stored on the authenticated channel', async () => {
+    configureChannel({ id: '11111111-1111-4111-8111-111111111111', owner_id: '22222222-2222-4222-8222-222222222222', brain_provider: 'lovable', brain_model: 'google/gemini-channel', brain_base_url: null, status: 'active' });
+    fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'Resposta do canal.' } }] }));
+    const result = await askCacadorWhatsAppWithMcp('Responde ao cliente.', '', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222');
+    expect(result.answer).toBe('Resposta do canal.');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://ai.gateway.lovable.dev/v1/chat/completions');
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer channel-secret-key');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe('google/gemini-channel');
+  });
+
+  it('rejects an inactive or foreign channel before reading its secret or calling a provider', async () => {
+    configureChannel(null);
+    await expect(askCacadorWhatsAppWithMcp('Responde.', '', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).rejects.toThrow('não pertence ao proprietário autenticado');
+    expect(supabaseMock.createClient.mock.results[0].value.rpc).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a channel when its Vault credential is unavailable', async () => {
+    configureChannel({ id: '11111111-1111-4111-8111-111111111111', owner_id: '22222222-2222-4222-8222-222222222222', brain_provider: 'zrouter', brain_model: 'z-model', brain_base_url: null, status: 'active' }, null);
+    await expect(askCacadorWhatsAppWithMcp('Responde.', '', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).rejects.toThrow('credencial do cérebro deste canal');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
