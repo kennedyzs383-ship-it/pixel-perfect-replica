@@ -7,6 +7,7 @@
 export type DesktopAction =
   | { type: 'observe' }
   | { type: 'click'; target: string }
+  | { type: 'click'; x: number; y: number }
   | { type: 'type'; text: string }
   | { type: 'press'; key: 'ENTER' | 'TAB' | 'ESCAPE' | 'CTRL+S' | 'CTRL+Z' }
   | { type: 'wait'; milliseconds: number };
@@ -88,11 +89,17 @@ export function validateDesktopTask(input: unknown, enabledApplicationIds: reado
       case 'observe':
         if (Object.keys(action).length !== 1) throw new Error('A ação observe contém campos não permitidos.');
         return { type: 'observe' };
-      case 'click':
-        if (Object.keys(action).some(key => !['type', 'target'].includes(key)) || typeof action.target !== 'string' || !/^[a-zA-Z0-9_.:-]{1,120}$/.test(action.target)) {
-          throw new Error('O clique exige um identificador de elemento permitido, não coordenadas arbitrárias.');
+      case 'click': {
+        if (typeof action.target === 'string' && Object.keys(action).every(key => ['type', 'target'].includes(key)) && /^[a-zA-Z0-9_.:-]{1,120}$/.test(action.target)) {
+          return { type: 'click', target: action.target };
         }
-        return { type: 'click', target: action.target };
+        if (Object.keys(action).every(key => ['type', 'x', 'y'].includes(key)) &&
+            typeof action.x === 'number' && Number.isInteger(action.x) && action.x >= 0 && action.x <= 10000 &&
+            typeof action.y === 'number' && Number.isInteger(action.y) && action.y >= 0 && action.y <= 10000) {
+          return { type: 'click', x: action.x, y: action.y };
+        }
+        throw new Error('O clique exige um identificador permitido ou coordenadas inteiras dentro do limite.');
+      }
       case 'type':
         if (Object.keys(action).some(key => !['type', 'text'].includes(key)) || typeof action.text !== 'string' || !action.text.length || action.text.length > MAX_TEXT) {
           throw new Error('Texto de entrada inválido ou demasiado longo.');
