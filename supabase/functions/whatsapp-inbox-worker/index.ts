@@ -295,14 +295,32 @@ Deno.serve(async (request: Request) => {
             description: proposal.description,
             arguments: proposal.arguments,
             channel_id: channel.id,
+            source_inbox_message_id: row.id,
             // Autonomous drafts may be reviewed after the dashboard has been closed.
             expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           }));
-          const { data: savedProposals, error: proposalError } = await admin
+          // The inbox row is the idempotency key. If the worker crashed after the
+          // first insert, ignore the duplicate and recover the already-persisted row.
+          const { data: insertedProposals, error: proposalError } = await admin
             .from("cacador_mcp_proposals")
-            .insert(proposalRows)
+            .upsert(proposalRows, {
+              onConflict: "owner_id,channel_id,source_inbox_message_id",
+              ignoreDuplicates: true,
+            })
             .select("id,server_id,server_name,tool_name,description,arguments,channel_id");
-          if (proposalError || !savedProposals) throw new Error("Could not persist worker MCP proposals for approval");
+          if (proposalError) throw new Error("Could not persist worker MCP proposals for approval");
+          let savedProposals = insertedProposals || [];
+          if (savedProposals.length === 0) {
+            const { data: recovered, error: recoveryError } = await admin
+              .from("cacador_mcp_proposals")
+              .select("id,server_id,server_name,tool_name,description,arguments,channel_id")
+              .eq("owner_id", channel.owner_id)
+              .eq("channel_id", channel.id)
+              .eq("source_inbox_message_id", row.id)
+              .eq("status", "pending");
+            if (recoveryError || !recovered?.length) throw new Error("Could not recover the existing inbox proposal after an idempotent retry");
+            savedProposals = recovered;
+          }
           persistedProposals = savedProposals.map(proposal => ({
             id: proposal.id,
             serverId: proposal.server_id,
@@ -322,11 +340,8 @@ Deno.serve(async (request: Request) => {
           .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token)
           .select("id").maybeSingle();
         if (saveError || !savedMessage) {
-          if (persistedProposals.length) {
-            await admin.from("cacador_mcp_proposals").delete()
-              .eq("owner_id", channel.owner_id).eq("status", "pending")
-              .in("id", persistedProposals.map(proposal => proposal.id));
-          }
+          // Keep the proposal ledger row: the next worker attempt will recover it
+          // through source_inbox_message_id instead of creating a duplicate.
           if (saveError) throw saveError;
           throw new Error("Worker claim expired before the inbox result could be committed");
         }
