@@ -80,7 +80,7 @@ async function askCacadorWithMcpUsingBrain(message: string, context: string, bra
     try { args = JSON.parse(call.function.arguments || '{}'); } catch { continue; }
     if (!args || typeof args !== 'object' || Array.isArray(args)) continue;
     if (serverId === 'whatsapp-meta' && !channelId) continue;
-    proposals.push({ id: call.id, serverId, serverName: match.serverName, toolName, description: match.description, arguments: args as Record<string, unknown>, ...(serverId === 'whatsapp-meta' && channelId ? { channelId } : {}) });
+    proposals.push({ id: call.id, serverId, serverName: match.serverName, toolName, description: match.description, arguments: args as Record<string, unknown>, ...(channelId ? { channelId } : {}) });
   }
   return { answer: (assistant?.content ?? '').trim(), proposals };
 }
@@ -89,8 +89,32 @@ async function askCacadorWithMcpUsingBrain(message: string, context: string, bra
 /** O cérebro WhatsApp é selecionado exclusivamente por configuração do proprietário no servidor.
  * O cérebro geral do Caçador permanece no Z Router.
  */
-export async function askCacadorWhatsAppWithMcp(message: string, context = '') {
-  return askCacadorWithMcpUsingBrain(message, context, whatsappBrainConfig());
+export async function askCacadorWhatsAppWithMcp(message: string, context = '', channelId?: string, ownerId?: string) {
+  if (!channelId || !ownerId) throw new Error('A conversa WhatsApp exige um canal e proprietário autenticados.');
+  const url = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) throw new Error('A configuração segura dos canais WhatsApp não está disponível.');
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: channel, error } = await admin.from('whatsapp_business_channels')
+    .select('id, owner_id, brain_provider, brain_model, brain_base_url, status')
+    .eq('id', channelId).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
+  if (error || !channel) throw new Error('O canal WhatsApp não pertence ao proprietário autenticado ou não está ativo.');
+  const { data: apiKey, error: secretError } = await admin.rpc('get_whatsapp_business_channel_secret', {
+    p_channel_id: channelId, p_secret_kind: 'brain_api_key',
+  });
+  if (secretError || typeof apiKey !== 'string' || apiKey.length < 12) throw new Error('A credencial do cérebro deste canal não está disponível no Vault.');
+  let brain: BrainConfig;
+  if (channel.brain_provider === 'zrouter') {
+    brain = { provider: 'zrouter', apiKey, endpoint: 'https://www.zrouter.com/v1/chat/completions', model: channel.brain_model || CACADOR_MODEL, label: 'Z Router' };
+  } else if (channel.brain_provider === 'lovable') {
+    brain = { provider: 'lovable', apiKey, endpoint: 'https://ai.gateway.lovable.dev/v1/chat/completions', model: channel.brain_model || '', label: 'Lovable AI Gateway' };
+  } else if (channel.brain_provider === 'openai-compatible') {
+    if (!channel.brain_base_url || !channel.brain_model) throw new Error('A configuração OpenAI-compatible deste canal está incompleta.');
+    const endpoint = new URL(channel.brain_base_url);
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw new Error('O endpoint do cérebro tem de usar HTTPS sem credenciais embutidas.');
+    brain = { provider: 'openai-compatible', apiKey, endpoint: endpoint.toString().replace(/\/$/, '') + '/chat/completions', model: channel.brain_model, label: 'Provider OpenAI-compatible' };
+  } else throw new Error('Provider de cérebro WhatsApp não suportado.');
+  return askCacadorWithMcpUsingBrain(message, context, brain, channelId);
 }
 
 export async function askCacadorWithMcp(message: string, context = '', channelId?: string) {
