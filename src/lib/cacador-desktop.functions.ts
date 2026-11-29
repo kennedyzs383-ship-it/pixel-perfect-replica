@@ -144,5 +144,8 @@ export const revokeCacadorDesktopApplicationFn = createServerFn({ method: 'POST'
       .eq('owner_id', ownerId).eq('application_id', data.applicationId).eq('status', 'active')
       .select('id').maybeSingle();
     if (error || !revoked) throw new Error('A aplicação já foi revogada ou não pertence a esta conta.');
+    await adminClient().from('cacador_desktop_tasks')
+      .update({ status: 'cancelled', failure_reason: 'Aplicação revogada pelo proprietário.' })
+      .eq('owner_id', ownerId).eq('application_id', data.applicationId).in('status', ['pending_approval', 'queued']);
     return { success: true };
   });
