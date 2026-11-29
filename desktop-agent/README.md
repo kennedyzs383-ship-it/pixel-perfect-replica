@@ -30,12 +30,12 @@ O agente liga-se ao endpoint Supabase por HTTPS e consulta tarefas da conta. Só
 ## Limites de segurança
 
 - Esta versão só suporta Windows e as aplicações LibreOffice, Shotcut e Blender.
-- Confirma a janela ativa antes de cada tarefa; não inicia programas nem executa shell, scripts, URLs ou comandos arbitrários.
+- Confirma o fragmento de título registado pelo proprietário antes de cada ação; não inicia programas nem executa shell, scripts, URLs ou comandos arbitrários.
 - Só aceita `observe`, cliques com coordenadas dentro do ecrã, introdução de texto limitada, teclas permitidas e esperas curtas.
 - A tarefa completa tem de ser aprovada no painel antes de entrar na fila.
 - `observe` guarda a captura localmente; não a envia para a nuvem.
 - O identificador `workspace_id` ainda não é um sandbox de ficheiros. Não há OCR, árvore de acessibilidade nem planeamento visual automático; as coordenadas têm de ser revistas pelo proprietário.
-- O agente valida o token antes de cada ação; revogar o agente impede a ação seguinte e permite apenas fechar como falha a tarefa já reclamada.
+- O agente valida o token e a autorização da aplicação antes de cada ação; revogar o agente ou a aplicação impede a ação seguinte e permite apenas fechar como falha a tarefa já reclamada.
 - O agente não contorna diálogos de segurança, autenticação, CAPTCHA, permissões ou confirmações do próprio software.
 - Mantém o computador desbloqueado apenas enquanto pretendes que o agente trabalhe. Ctrl+C termina o runner; revogar o agente no painel corta o acesso futuro.
 
