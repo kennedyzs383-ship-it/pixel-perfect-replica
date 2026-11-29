@@ -18,7 +18,6 @@ try:
 except ImportError as exc:
     raise SystemExit("Dependências em falta. Executa: python -m pip install -r requirements.txt") from exc
 
-APP_TITLES = {"libreoffice": ("libreoffice",), "shotcut": ("shotcut",), "blender": ("blender",)}
 SAFE_KEYS = {"ENTER": "enter", "TAB": "tab", "ESCAPE": "esc", "CTRL+S": ("ctrl", "s"), "CTRL+Z": ("ctrl", "z")}
 BASE_URL = os.environ.get("CACADOR_SUPABASE_URL", "").rstrip("/")
 AGENT_ID = os.environ.get("CACADOR_DESKTOP_AGENT_ID", "")
@@ -49,29 +48,29 @@ def request(payload, stop_on_unauthorized=True):
             raise RuntimeError("Agente revogado; interrompo a tarefa antes da próxima ação.")
         raise RuntimeError("Servidor do Caçador respondeu HTTP " + str(exc.code)) from exc
 
-def verify_active_application(application_id):
-    titles = APP_TITLES.get(application_id)
-    if not titles:
-        raise RuntimeError("Aplicação não suportada por este runner.")
+def verify_active_application(application_id, title_fragment):
+    if not isinstance(title_fragment, str) or not 1 <= len(title_fragment) <= 120:
+        raise RuntimeError("Identificação da janela não autorizada.")
     active = pygetwindow.getActiveWindow()
     title = (active.title if active else "").lower()
-    if not title or not any(expected in title for expected in titles):
+    if not title or title_fragment.lower() not in title:
         raise RuntimeError("Abre e coloca em primeiro plano a janela de " + application_id + "; janela ativa: " + (title or "desconhecida"))
 
 def execute(task):
     if not isinstance(task, dict):
         raise RuntimeError("Tarefa inválida.")
     app = task.get("applicationId")
+    title_fragment = task.get("applicationTitleContains")
     objective = task.get("objective")
     workspace = task.get("workspaceId")
     actions = task.get("actions")
-    if app not in APP_TITLES or not isinstance(objective, str) or not objective.strip() or len(objective) > 500:
-        raise RuntimeError("Aplicação ou objetivo da tarefa inválido.")
+    if not isinstance(app, str) or not re.fullmatch(r"[a-z][a-z0-9-]{1,39}", app) or not isinstance(title_fragment, str) or not 1 <= len(title_fragment) <= 120 or not isinstance(objective, str) or not objective.strip() or len(objective) > 500:
+        raise RuntimeError("Aplicação, janela ou objetivo da tarefa inválido.")
     if not isinstance(workspace, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", workspace):
         raise RuntimeError("Workspace inválido.")
     if not isinstance(actions, list) or not 1 <= len(actions) <= 20:
         raise RuntimeError("A tarefa deve conter entre 1 e 20 ações.")
-    verify_active_application(app)
+    verify_active_application(app, title_fragment)
     results = []
     for action in actions:
         request({"action": "heartbeat", "agentId": AGENT_ID}, stop_on_unauthorized=False)
