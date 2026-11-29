@@ -49,3 +49,19 @@ jobs:
       - name: Parar Supabase local
         if: always()
         run: if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup; else echo 'Supabase CLI was not installed; nothing to stop.'; fi
+
+  validar-runner-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar dependências do runner desktop
+        run: python -m pip install -r desktop-agent/requirements.txt
+      - name: Validar sintaxe e imports Windows
+        run: |
+          python -m py_compile desktop-agent/cacador_agent.py
+          python -c "import pyautogui, pyperclip, pygetwindow; assert callable(pygetwindow.getActiveWindow)"
