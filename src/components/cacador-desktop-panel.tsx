@@ -11,7 +11,7 @@ export function CacadorDesktopPanel() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [label, setLabel] = useState('O meu computador');
-  const [platform, setPlatform] = useState<'windows' | 'macos' | 'linux'>('windows');
+  const [platform, setPlatform] = useState<'windows'>('windows');
   const [selectedAgent, setSelectedAgent] = useState('');
   const [applicationId, setApplicationId] = useState('libreoffice');
   const [objective, setObjective] = useState('Criar um rascunho no documento aberto');
@@ -84,7 +84,7 @@ export function CacadorDesktopPanel() {
     <div className='flex items-start gap-2 rounded-md bg-muted/50 p-3 text-xs'><ShieldCheck className='size-4 shrink-0'/><span>O agente usa um token individual revogável. O servidor guarda apenas o hash. Não executa shell nem inicia aplicações; confirma a janela ativa e limita as ações ao contrato aprovado.</span></div>
     <div className='grid gap-2 sm:grid-cols-3'>
       <label className='space-y-1 text-xs'>Nome do computador<input className='w-full rounded-md border border-input bg-background p-2' value={label} onChange={event => setLabel(event.target.value)} maxLength={80}/></label>
-      <label className='space-y-1 text-xs'>Sistema operativo<select className='w-full rounded-md border border-input bg-background p-2' value={platform} onChange={event => setPlatform(event.target.value as typeof platform)}><option value='windows'>Windows (runner inicial)</option><option value='macos' disabled>macOS (em preparação)</option><option value='linux' disabled>Linux (em preparação)</option></select></label>
+      <label className='space-y-1 text-xs'>Sistema operativo<select className='w-full rounded-md border border-input bg-background p-2' value={platform} onChange={event => setPlatform(event.target.value as 'windows')}><option value='windows'>Windows (runner inicial)</option><option value='macos' disabled>macOS (em preparação)</option><option value='linux' disabled>Linux (em preparação)</option></select></label>
       <div className='flex items-end'><Button size='sm' onClick={() => void createAgent()} disabled={busy || !label.trim()}>Registar computador</Button></div>
     </div>
     {oneTimeToken && <div className='space-y-2 rounded-md border border-amber-500/40 p-3'><b className='text-xs'>Token apresentado uma única vez</b><code className='block break-all rounded bg-muted p-2 text-xs'>{oneTimeToken}</code><Button size='sm' variant='outline' onClick={() => void navigator.clipboard.writeText(oneTimeToken)}><Copy/>Copiar token</Button><p className='text-xs text-muted-foreground'>Guarda-o num gestor de segredos. Não o publiques nem o envies a terceiros.</p></div>}
