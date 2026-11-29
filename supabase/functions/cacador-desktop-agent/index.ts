@@ -34,6 +34,11 @@ Deno.serve(async request => {
   }
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const tokenHash = await sha256(match[1]);
+  if (body.action === "heartbeat") {
+    const { data, error } = await admin.rpc("heartbeat_cacador_desktop_agent", { p_agent_id: body.agentId, p_token_hash: tokenHash });
+    if (error || data !== true) return reply({ error: "Desktop agent was revoked or is not authorized" }, 401);
+    return reply({ active: true });
+  }
   if (body.action === "claim") {
     const { data, error } = await admin.rpc("claim_cacador_desktop_task", { p_agent_id: body.agentId, p_token_hash: tokenHash });
     if (error) return reply({ error: "Agent authentication or task claim failed" }, 401);
