@@ -81,6 +81,7 @@ create temporary table worker_claim_snapshot as
 select processing_claim_token as original_token
 from public.whatsapp_inbox_messages
 where id = 'aaaaaaaa-0000-4000-8000-000000000001';
+grant select on worker_claim_snapshot to service_role;
 
 select ok(
   (select processing_status = 'processing'
@@ -133,6 +134,8 @@ select ok(
 
 reset role;
 
+set local role service_role;
+
 select throws_ok(
   $$select * from public.claim_whatsapp_inbox_messages_for_worker(
     '11111111-1111-4111-8111-111111111111', '700000000000001', 21
@@ -141,6 +144,8 @@ select throws_ok(
   'p_limit must be between 1 and 20',
   'The claim RPC rejects unsafe batch sizes'
 );
+
+reset role;
 
 select * from finish();
 
