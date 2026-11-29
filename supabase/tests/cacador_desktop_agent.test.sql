@@ -1,8 +1,12 @@
 begin;
-select plan(16);
+select plan(22);
 
 select has_table('public','cacador_desktop_agents','Owner-scoped desktop agent registry exists');
 select has_table('public','cacador_desktop_tasks','Persistent desktop task queue exists');
+select has_table('public','cacador_desktop_applications','Owner-managed custom desktop application allowlist exists');
+select ok((select relrowsecurity from pg_class where oid='public.cacador_desktop_applications'::regclass),'RLS is enabled for custom desktop applications');
+select ok(not has_table_privilege('authenticated','public.cacador_desktop_applications','INSERT') and not has_table_privilege('authenticated','public.cacador_desktop_applications','UPDATE'),'Browser cannot write custom application allowlist directly');
+select has_column('public','cacador_desktop_tasks','application_title_contains','Desktop tasks persist the server-resolved active window title fragment');
 select ok((select relrowsecurity from pg_class where oid='public.cacador_desktop_agents'::regclass),'RLS is enabled for desktop agents');
 select ok((select relrowsecurity from pg_class where oid='public.cacador_desktop_tasks'::regclass),'RLS is enabled for desktop tasks');
 select ok(not has_table_privilege('authenticated','public.cacador_desktop_agents','INSERT') and not has_table_privilege('authenticated','public.cacador_desktop_agents','UPDATE'),'Browser cannot create agents or alter token hashes');
@@ -19,6 +23,9 @@ insert into auth.users (id,aud,role,email,encrypted_password,email_confirmed_at,
 insert into public.cacador_desktop_agents (id,owner_id,label,platform,token_hash) values
 ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','Owner one PC','windows',repeat('a',64)),
 ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222','Owner two PC','windows',repeat('b',64));
+insert into public.cacador_desktop_applications (id,owner_id,application_id,display_name,window_title_contains) values
+('cccccccc-cccc-4ccc-8ccc-cccccccccccc','11111111-1111-4111-8111-111111111111','chrome','Google Chrome','Google Chrome'),
+('dddddddd-dddd-4ddd-8ddd-dddddddddddd','22222222-2222-4222-8222-222222222222','edge','Microsoft Edge','Microsoft Edge');
 insert into public.cacador_desktop_tasks (id,owner_id,agent_id,application_id,workspace_id,objective,actions,idempotency_key) values
 ('aaaaaaaa-0000-4000-8000-000000000001','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','libreoffice','owner_workspace_1','Owner one task','[{"type":"observe"}]'::jsonb,'aaaaaaaa-0000-4000-8000-000000000011'),
 ('bbbbbbbb-0000-4000-8000-000000000002','22222222-2222-4222-8222-222222222222','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','libreoffice','owner_workspace_2','Owner two task','[{"type":"observe"}]'::jsonb,'bbbbbbbb-0000-4000-8000-000000000022');
@@ -27,10 +34,12 @@ set local role authenticated;
 set local request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
 select is((select count(*)::integer from public.cacador_desktop_agents),1,'Owner one sees only their paired agent');
 select is((select count(*)::integer from public.cacador_desktop_tasks),1,'Owner one sees only their own tasks');
+select is((select count(*)::integer from public.cacador_desktop_applications),1,'Owner one sees only their own custom applications');
 select ok(public.approve_cacador_desktop_task('aaaaaaaa-0000-4000-8000-000000000001'),'Owner one can approve their own pending task');
 select ok(not public.approve_cacador_desktop_task('bbbbbbbb-0000-4000-8000-000000000002'),'Owner one cannot approve another owner task');
 set local request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
 select is((select count(*)::integer from public.cacador_desktop_agents),1,'Owner two sees only their paired agent');
+select is((select count(*)::integer from public.cacador_desktop_applications),1,'Owner two sees only their own custom applications');
 select ok(public.approve_cacador_desktop_task('bbbbbbbb-0000-4000-8000-000000000002'),'Owner two can approve their own pending task');
 reset role;
 select * from finish();
