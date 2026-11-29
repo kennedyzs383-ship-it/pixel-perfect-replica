@@ -37,7 +37,9 @@ export const askCacadorWithMcpFn = createServerFn({ method: 'POST' })
         .select('application_id,display_name,window_title_contains').eq('owner_id', ownerId).eq('status', 'active').limit(20);
       if (apps?.length) enrichedContext += (enrichedContext ? '\\n\\n' : '') + 'Aplicações Windows adicionais registadas pelo proprietário (IDs autorizados e título da janela a verificar): ' + JSON.stringify(apps) + '.';
     }
-    const result = await askCacadorWithMcp(data.message, enrichedContext, data.channelId);
+    const result = data.channelId
+      ? await askCacadorWhatsAppWithMcp(data.message, enrichedContext, data.channelId, ownerId)
+      : await askCacadorWithMcp(data.message, enrichedContext);
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const url = process.env.SUPABASE_URL;
     if (result.proposals.length) {
