@@ -8,6 +8,8 @@ import { DESKTOP_APPLICATIONS, validateDesktopTask } from './cacador-desktop-con
 
 const AgentSchema = z.object({ label: z.string().trim().min(1).max(80), platform: z.literal('windows') });
 const TaskSchema = z.object({ agentId: z.string().uuid(), applicationId: z.string().min(2).max(40), objective: z.string().min(1).max(500), workspaceId: z.string().min(8).max(80), actions: z.array(z.unknown()).min(1).max(20) });
+const ApplicationSchema = z.object({ displayName: z.string().trim().min(1).max(80), windowTitleContains: z.string().trim().min(1).max(120) });
+
 function adminClient() {
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('O serviço seguro de controlo desktop não está configurado.');
@@ -19,6 +21,23 @@ async function owner() {
   if (!id) throw new Error('Inicia sessão no Caçador.');
   return id;
 }
+
+/** Owner registers an additional application by its visible window title. */
+export const createCacadorDesktopApplicationFn = createServerFn({ method: 'POST' })
+  .inputValidator((input: unknown) => ApplicationSchema.parse(input))
+  .handler(async ({ data }) => {
+    const ownerId = await owner();
+    const applicationId = data.displayName.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    if (!/^[a-z][a-z0-9-]{1,39}$/.test(applicationId) || DESKTOP_APPLICATIONS.some(app => app.id === applicationId)) {
+      throw new Error('O nome desta aplicação não gera um identificador válido ou já está reservado.');
+    }
+    const { data: saved, error } = await adminClient().from('cacador_desktop_applications')
+      .insert({ owner_id: ownerId, application_id: applicationId, display_name: data.displayName, window_title_contains: data.windowTitleContains })
+      .select('id,application_id,display_name,window_title_contains,platform,status,created_at').single();
+    if (error || !saved) throw new Error('Não foi possível registar esta aplicação desktop.');
+    return saved;
+  });
 
 /** Creates a one-time agent token. Only its SHA-256 digest is persisted. */
 export const createCacadorDesktopAgentFn = createServerFn({ method: 'POST' })
@@ -42,14 +61,25 @@ export const createCacadorDesktopTaskFn = createServerFn({ method: 'POST' })
     const { data: agent, error: agentError } = await admin.from('cacador_desktop_agents')
       .select('id').eq('id', data.agentId).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
     if (agentError || !agent) throw new Error('O agente não pertence a esta conta ou foi revogado.');
+    const builtIn = DESKTOP_APPLICATIONS.find(app => app.id === data.applicationId);
+    let titleFragment = builtIn?.windowTitleContains;
+    let enabledIds = DESKTOP_APPLICATIONS.map(app => app.id);
+    if (!builtIn) {
+      const { data: customApp, error: appError } = await admin.from('cacador_desktop_applications')
+        .select('application_id,window_title_contains').eq('owner_id', ownerId)
+        .eq('application_id', data.applicationId).eq('status', 'active').maybeSingle();
+      if (appError || !customApp) throw new Error('A aplicação não está registada e ativa na allowlist desta conta.');
+      titleFragment = customApp.window_title_contains;
+      enabledIds = [...enabledIds, customApp.application_id];
+    }
     const task = validateDesktopTask({
       applicationId: data.applicationId, objective: data.objective,
       workspaceId: data.workspaceId, actions: data.actions,
-    }, DESKTOP_APPLICATIONS.map(app => app.id));
+    }, enabledIds);
     const { data: saved, error } = await admin.from('cacador_desktop_tasks').insert({
       owner_id: ownerId, agent_id: agent.id, application_id: task.applicationId,
-      workspace_id: task.workspaceId, objective: task.objective, actions: task.actions,
-      idempotency_key: randomUUID(),
+      application_title_contains: titleFragment, workspace_id: task.workspaceId,
+      objective: task.objective, actions: task.actions, idempotency_key: randomUUID(),
     }).select('id,application_id,objective,status,created_at,expires_at').single();
     if (error || !saved) throw new Error('Não foi possível guardar a tarefa para aprovação.');
     return saved;
