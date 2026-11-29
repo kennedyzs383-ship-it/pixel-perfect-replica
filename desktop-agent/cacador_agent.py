@@ -76,7 +76,7 @@ def execute(task):
         request({"action": "heartbeat", "agentId": AGENT_ID}, stop_on_unauthorized=False)
         if not isinstance(action, dict):
             raise RuntimeError("Ação inválida.")
-        verify_active_application(app)
+        verify_active_application(app, title_fragment)
         kind = action.get("type")
         if kind == "observe":
             SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
