@@ -126,146 +126,30 @@ export function CacadorAIAssistant() {
   useEffect(() => {
     let active = true;
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    let processing = false;
 
-    const processPending = async () => {
-      if (!active || processing) return;
-      processing = true;
+    // The browser is a review surface only. It must never claim inbox rows:
+    // the server-side autonomous worker is the single consumer of pending messages.
+    const loadPendingDrafts = async () => {
+      if (!active) return;
       try {
-        const { data: claimed, error: claimError } = await supabase.rpc(
-          "claim_whatsapp_inbox_messages",
-          { p_limit: 20 },
-        );
-        if (claimError) throw claimError;
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (!active || authError || !authData.user) return;
+        const { data: pendingDrafts, error: draftsError } = await supabase
+          .from("whatsapp_inbox_messages")
+          .select("id,message_id,from_phone,contact_name,text_body,assistant_draft,assistant_proposals,phone_number_id,received_at")
+          .eq("owner_id", authData.user.id)
+          .eq("draft_status", "pending_approval")
+          .order("received_at", { ascending: true })
+          .limit(50);
+        if (draftsError) throw draftsError;
 
-        for (const row of claimed ?? []) {
-          if (!active) break;
-          const messageId = row.message_id;
-          if (seenWhatsAppMessageIds.current.has(messageId)) {
-            await supabase.rpc("complete_whatsapp_inbox_message", { p_id: row.id });
-            continue;
-          }
-          seenWhatsAppMessageIds.current.add(messageId);
-          // Keep the browser-side duplicate guard bounded during long-running sessions.
+        for (const draft of pendingDrafts ?? []) {
+          if (seenWhatsAppMessageIds.current.has(draft.message_id)) continue;
+          seenWhatsAppMessageIds.current.add(draft.message_id);
           if (seenWhatsAppMessageIds.current.size > 500) {
             const oldest = seenWhatsAppMessageIds.current.values().next().value;
             if (oldest) seenWhatsAppMessageIds.current.delete(oldest);
           }
-
-          const sender = row.contact_name?.trim() || "+" + row.from_phone;
-          let incomingText = typeof row.text_body === "string" ? row.text_body.trim() : "";
-          if (!incomingText) {
-            try {
-              incomingText = await interpretWhatsAppMedia({
-                message_id: row.message_id,
-                message_type: row.message_type,
-                media_id: row.media_id,
-                media_mime_type: row.media_mime_type,
-              });
-            } catch (mediaError) {
-              const reason = mediaError instanceof Error ? mediaError.message : "Falha ao processar multimédia WhatsApp.";
-              if (mediaError instanceof UnsupportedWhatsAppMediaError) {
-                const { error: skipError } = await supabase.rpc("skip_whatsapp_inbox_message", {
-                  p_id: row.id,
-                  p_reason: reason.slice(0, 1000),
-                });
-                if (skipError) {
-                  seenWhatsAppMessageIds.current.delete(messageId);
-                  throw skipError;
-                }
-                setMessages(previous => [...previous, {
-                  role: "user",
-                  sender: "WhatsApp · " + sender,
-                  text: "[Multimédia recebida e guardada, mas não interpretada: " + reason + "]",
-                }].slice(-100));
-              } else {
-                seenWhatsAppMessageIds.current.delete(messageId);
-                await supabase.rpc("fail_whatsapp_inbox_message", {
-                  p_id: row.id,
-                  p_error: reason.slice(0, 1000),
-                });
-              }
-              setAiError(reason);
-              continue;
-            }
-          }
-          // Keep each customer's conversation isolated. The assistant panel also
-          // contains local chats and messages from other WhatsApp numbers; none of
-          // those may be sent to this customer's AI request.
-          const conversationId = "whatsapp:" + (row.phone_number_id || "default") + ":" + row.from_phone;
-          const customerLine: ChatLine = {
-            role: "user",
-            sender: "WhatsApp · " + sender,
-            conversationId,
-            text: incomingText.slice(0, 12000),
-          };
-
-          setBusy(true);
-          setAiError("");
-          try {
-            const context = messagesRef.current
-              .filter(line => line.conversationId === conversationId)
-              .slice(-8)
-              .concat(customerLine)
-              .map(line => (line.role === "user" ? "Cliente" : "Caçador") + ": " + line.text)
-              .join("\n");
-            const result = await askCacadorWhatsAppWithMcpFn({
-              data: {
-                message: "Recebeste esta mensagem real de um cliente pelo WhatsApp. Número: +" + row.from_phone +
-                  ". Nome: " + sender + ". Mensagem: " + incomingText +
-                  ". Responde em português natural de Angola. Se for apropriado, prepara uma resposta WhatsApp usando a ferramenta send_text_message, mas nunca a envies sem aprovação humana.",
-                context,
-              },
-            });
-            if (!active) break;
-            if (result.proposals.length) {
-              setMcpProposals(previous => [...previous, ...(result.proposals as McpProposal[]).map(proposal => ({ ...proposal, origin: "whatsapp" as const, conversationId }))]);
-            }
-            setMessages(previous => [...previous, customerLine, ...(result.answer?.trim() ? [{ role: "assistant" as const, conversationId, text: result.answer }] : [])].slice(-100));
-            if (result.answer?.trim()) {
-              speakRef.current(result.answer);
-            } else if (!result.proposals.length) {
-              throw new Error("O cérebro configurado na MCP não preparou uma resposta; a mensagem será tentada novamente.");
-            }
-            const { error: completeError } = await supabase.rpc(
-              "complete_whatsapp_inbox_message",
-              { p_id: row.id },
-            );
-            if (completeError) throw completeError;
-          } catch (error) {
-            seenWhatsAppMessageIds.current.delete(messageId);
-            await supabase.rpc("fail_whatsapp_inbox_message", {
-              p_id: row.id,
-              p_error: error instanceof Error ? error.message : "Falha ao encaminhar a mensagem ao cérebro configurado na MCP.",
-            });
-            if (active) setAiError(error instanceof Error ? error.message : "Não foi possível encaminhar a mensagem WhatsApp ao cérebro configurado na MCP.");
-          } finally {
-            if (active) setBusy(false);
-          }
-        }
-      } catch (error) {
-        if (active) setAiError(error instanceof Error ? error.message : "Não foi possível recuperar a caixa de entrada WhatsApp.");
-      } finally {
-        processing = false;
-      }
-    };
-
-    void supabase.auth.getUser().then(async ({ data, error }) => {
-      if (!active || error || !data.user) return;
-
-      // Restore drafts prepared by the background worker while the dashboard was closed.
-      // RLS plus the explicit owner filter prevent another owner's drafts from appearing.
-      const { data: pendingDrafts, error: draftsError } = await supabase
-        .from("whatsapp_inbox_messages")
-        .select("id,message_id,from_phone,contact_name,text_body,assistant_draft,assistant_proposals,phone_number_id,received_at")
-        .eq("owner_id", data.user.id)
-        .eq("draft_status", "pending_approval")
-        .order("received_at", { ascending: true })
-        .limit(30);
-      if (draftsError) {
-        if (active) setAiError("Não foi possível recuperar as propostas WhatsApp pendentes.");
-      } else if (active) {
-        for (const draft of pendingDrafts ?? []) {
           const conversationId = "whatsapp:" + draft.phone_number_id + ":" + draft.from_phone;
           const sender = draft.contact_name?.trim() || "+" + draft.from_phone;
           const lines: ChatLine[] = [];
@@ -276,37 +160,40 @@ export function CacadorAIAssistant() {
             role: "assistant", conversationId, text: "[Rascunho para revisão — ainda não enviado]: " + draft.assistant_draft.trim(),
           });
           if (lines.length) setMessages(previous => [...previous, ...lines].slice(-100));
+
           const storedProposals = Array.isArray(draft.assistant_proposals) ? draft.assistant_proposals : [];
           const restored = storedProposals.flatMap(item => {
             if (!item || typeof item !== "object" || Array.isArray(item)) return [];
             const proposal = item as unknown as McpProposal;
-            if (typeof proposal.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proposal.id) ||
-                typeof proposal.serverId !== "string" || typeof proposal.toolName !== "string" || !proposal.arguments || typeof proposal.arguments !== "object") return [];
+            if (typeof proposal.id !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proposal.id) ||
+                typeof proposal.serverId !== "string" || typeof proposal.toolName !== "string" ||
+                !proposal.arguments || typeof proposal.arguments !== "object") return [];
             return [{ ...proposal, origin: "whatsapp" as const, conversationId, inboxMessageId: draft.id }];
           });
           if (restored.length) setMcpProposals(previous => [
             ...previous.filter(item => item.inboxMessageId !== draft.id), ...restored,
           ]);
         }
+      } catch (error) {
+        if (active) setAiError(error instanceof Error ? error.message : "Não foi possível recuperar as propostas WhatsApp pendentes.");
       }
+    };
 
+    void supabase.auth.getUser().then(async ({ data, error }) => {
+      if (!active || error || !data.user) return;
+      await loadPendingDrafts();
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session?.access_token) await supabase.realtime.setAuth(sessionData.session.access_token);
       if (!active) return;
-
       channel = supabase.channel("whatsapp-calls:" + data.user.id, { config: { private: true } })
-        .on("broadcast", { event: "incoming_message" }, () => {
-          // Realtime is only a wake-up signal. Durable delivery comes from the inbox claim RPC.
-          void processPending();
-        })
-        .subscribe(async (state) => {
-          if (state === "SUBSCRIBED" && active) await processPending();
-        });
+        .on("broadcast", { event: "incoming_message" }, () => { void loadPendingDrafts(); })
+        .subscribe(() => undefined);
     }).catch(() => {
       if (active) setAiError("Não foi possível ligar o Caçador à caixa de entrada WhatsApp.");
     });
 
-    const recoveryTimer = window.setInterval(() => { void processPending(); }, 15000);
+    const recoveryTimer = window.setInterval(() => { void loadPendingDrafts(); }, 15000);
     return () => {
       active = false;
       window.clearInterval(recoveryTimer);
