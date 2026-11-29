@@ -77,6 +77,11 @@ select is(
 
 reset role;
 
+create temporary table worker_claim_snapshot as
+select processing_claim_token as original_token
+from public.whatsapp_inbox_messages
+where id = 'aaaaaaaa-0000-4000-8000-000000000001';
+
 select ok(
   (select processing_status = 'processing'
       and attempt_count = 1
@@ -96,6 +101,37 @@ select is(
   2,
   'Messages belonging to another channel or owner remain pending'
 );
+
+set local role service_role;
+
+select is(
+  (select count(*)::integer
+   from public.claim_whatsapp_inbox_messages_for_worker(
+     '11111111-1111-4111-8111-111111111111', '700000000000001', 10
+   )),
+  0,
+  'A live lease cannot be claimed by a second worker'
+);
+
+update public.whatsapp_inbox_messages
+set locked_at = now() - interval '6 minutes'
+where id = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+select ok(
+  (with reclaimed as materialized (
+     select * from public.claim_whatsapp_inbox_messages_for_worker(
+       '11111111-1111-4111-8111-111111111111', '700000000000001', 10
+     )
+   )
+   select (select count(*) = 1 from reclaimed)
+      and (select processing_claim_token is distinct from original_token
+             and attempt_count = 2
+           from public.whatsapp_inbox_messages, worker_claim_snapshot
+           where id = 'aaaaaaaa-0000-4000-8000-000000000001')),
+  'An expired lease is reclaimed with a new fencing token and incremented attempt'
+);
+
+reset role;
 
 select throws_ok(
   $$select * from public.claim_whatsapp_inbox_messages_for_worker(
