@@ -1,6 +1,6 @@
 begin;
 
-select plan(18);
+select plan(21);
 
 select has_function(
   'public',
@@ -142,6 +142,45 @@ select ok(
       and r.attempts = 2
   ),
   'A reclaimed lease receives a new fencing token and increments the attempt'
+);
+
+select is(
+  (select count(*)::integer
+   from public.persist_whatsapp_inbox_proposals(
+     '11111111-1111-4111-8111-111111111111',
+     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+     'aaaaaaaa-0000-4000-8000-000000000001',
+     (select claim_token from worker_reclaimed_rows limit 1),
+     '[
+       {"server_id":"crm","server_name":"CRM","tool_name":"create_note","description":"Create note","arguments":{"text":"first"}},
+       {"server_id":"crm","server_name":"CRM","tool_name":"create_task","description":"Create task","arguments":{"title":"second"}}
+     ]'::jsonb
+   )),
+  2,
+  'The worker persists every proposal returned by the selected brain'
+);
+
+select is(
+  (select count(*)::integer
+   from public.persist_whatsapp_inbox_proposals(
+     '11111111-1111-4111-8111-111111111111',
+     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+     'aaaaaaaa-0000-4000-8000-000000000001',
+     (select claim_token from worker_reclaimed_rows limit 1),
+     '[
+       {"server_id":"crm","server_name":"CRM","tool_name":"create_note","description":"Changed retry payload","arguments":{"text":"must not replace original"}}
+     ]'::jsonb
+   )),
+  2,
+  'A retry recovers the complete original proposal batch instead of inserting duplicates or replacing it'
+);
+
+select is(
+  (select count(*)::integer
+   from public.cacador_mcp_proposals
+   where source_inbox_message_id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+  2,
+  'One inbox message has exactly the two persisted approval proposals'
 );
 
 create temporary table stale_worker_writes (id uuid);
