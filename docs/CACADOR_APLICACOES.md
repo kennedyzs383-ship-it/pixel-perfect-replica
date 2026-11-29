@@ -114,7 +114,7 @@ Num ambiente de teste, o proprietário escolhe entre pelo menos dois fornecedore
 ### Implementado nesta branch
 
 - Migration `20261129000200_cacador_desktop_agent_queue.sql`: registo de agentes por proprietário, fila persistente de tarefas, RLS de leitura por proprietário e transições de aprovação/rejeição. O token do agente é guardado apenas como hash SHA-256.
-- Edge Function `cacador-desktop-agent`: autentica o token do agente, reclama atomicamente uma tarefa aprovada e regista o resultado/falha. Apenas `service_role` pode chamar as RPCs do agente.
+- Edge Function `cacador-desktop-agent`: autentica o token do agente, reclama atomicamente uma tarefa aprovada, confirma o heartbeat antes de cada ação e regista o resultado/falha. A revogação impede a próxima ação; o agente revogado só pode fechar como falha uma tarefa que já tinha reclamado. Apenas `service_role` pode chamar as RPCs do agente.
 - Ações server-side autenticadas para criar agente, preparar tarefa, aprovar/rejeitar e revogar agente. Uma tarefa começa sempre em `pending_approval`; só a aprovação do proprietário a coloca em `queued`.
 - Painel no dashboard do Caçador para registar computadores, criar tarefas, rever e aprovar, acompanhar estados e revogar agentes.
 - Runner local `desktop-agent/cacador_agent.py` para Windows, com dependências e instruções em `desktop-agent/README.md`. Usa PyAutoGUI para rato/teclado, verifica a janela ativa antes de cada ação, limita coordenadas ao ecrã e não executa shell nem inicia aplicações.
