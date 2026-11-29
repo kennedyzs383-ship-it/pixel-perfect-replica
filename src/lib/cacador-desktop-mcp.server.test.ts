@@ -38,6 +38,13 @@ describe('Caçador desktop MCP proposal', () => {
     }));
   });
 
+  it('accepts a custom app only when its owner allowlist supplies the window title', async () => {
+    db.maybeSingle.mockResolvedValueOnce({ data: { application_id: 'chrome', window_title_contains: 'Google Chrome' }, error: null });
+    await prepareCacadorDesktopTaskFromMcp({ ...valid, application_id: 'chrome' }, 'owner-1');
+    expect(db.from).toHaveBeenCalledWith('cacador_desktop_applications');
+    expect(db.insert).toHaveBeenCalledWith(expect.objectContaining({ application_id: 'chrome', application_title_contains: 'Google Chrome' }));
+  });
+
   it('rejects a foreign or revoked agent before creating a task', async () => {
     db.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
     await expect(prepareCacadorDesktopTaskFromMcp(valid, 'other-owner')).rejects.toThrow('não pertence ao proprietário autenticado');
