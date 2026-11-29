@@ -144,15 +144,18 @@ select ok(
   'A reclaimed lease receives a new fencing token and increments the attempt'
 );
 
+create temporary table stale_worker_writes (id uuid);
+grant insert, select on stale_worker_writes to service_role;
+
+insert into stale_worker_writes (id)
+update public.whatsapp_inbox_messages
+set processing_status = 'processed'
+where id = 'aaaaaaaa-0000-4000-8000-000000000001'
+  and processing_claim_token = (select original_token from worker_claim_snapshot)
+returning id;
+
 select is(
-  (with stale_write as (
-     update public.whatsapp_inbox_messages
-     set processing_status = 'processed'
-     where id = 'aaaaaaaa-0000-4000-8000-000000000001'
-       and processing_claim_token = (select original_token from worker_claim_snapshot)
-     returning id
-   )
-   select count(*)::integer from stale_write),
+  (select count(*)::integer from stale_worker_writes),
   0,
   'A worker holding an expired claim token cannot overwrite the newer lease'
 );
