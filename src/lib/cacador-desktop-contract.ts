@@ -67,6 +67,7 @@ function record(value: unknown): value is Record<string, unknown> {
 /** Valida envelope e ações sem aceitar comandos shell, URLs ou executáveis livres. */
 export function validateDesktopTask(input: unknown, enabledApplicationIds: readonly string[]): DesktopTask {
   if (!record(input)) throw new Error('A tarefa desktop tem de ser um objeto.');
+  if (Object.keys(input).some(key => !['applicationId', 'objective', 'workspaceId', 'actions'].includes(key))) throw new Error('A tarefa contém campos não permitidos.');
   const { applicationId, objective, workspaceId, actions } = input;
   if (typeof applicationId !== 'string' || !APP_ID.test(applicationId) || !enabledApplicationIds.includes(applicationId)) {
     throw new Error('A aplicação não está registada e autorizada para este proprietário.');
@@ -101,7 +102,7 @@ export function validateDesktopTask(input: unknown, enabledApplicationIds: reado
         if (Object.keys(action).some(key => !['type', 'key'].includes(key)) || typeof action.key !== 'string' || !SAFE_KEYS.has(action.key)) {
           throw new Error('Tecla não permitida.');
         }
-        return { type: 'press', key: action.key as DesktopAction & never };
+        return { type: 'press', key: action.key as 'ENTER' | 'TAB' | 'ESCAPE' | 'CTRL+S' | 'CTRL+Z' };
       case 'wait':
         if (Object.keys(action).some(key => !['type', 'milliseconds'].includes(key)) || typeof action.milliseconds !== 'number' || !Number.isInteger(action.milliseconds) || action.milliseconds < 0 || action.milliseconds > 5000) {
           throw new Error('A espera deve estar entre 0 e 5000 milissegundos.');
