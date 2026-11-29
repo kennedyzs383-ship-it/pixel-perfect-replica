@@ -261,14 +261,16 @@ Deno.serve(async (request: Request) => {
       try {
         const incoming = row.text_body?.trim();
         if (!incoming) {
-          const { error } = await admin.from("whatsapp_inbox_messages").update({
+          const { data: unsupportedRow, error } = await admin.from("whatsapp_inbox_messages").update({
             processing_status: "unsupported", processed_at: new Date().toISOString(), locked_at: null,
             last_error: "Autonomous worker currently processes text messages only; media remains safely stored.",
             updated_at: new Date().toISOString(),
           }).eq("id", row.id).eq("owner_id", channel.owner_id).eq("phone_number_id", channel.phone_number_id)
-            .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token);
+            .eq("processing_status", "processing").eq("processing_claim_token", row.processing_claim_token)
+            .select("id").maybeSingle();
           if (error) throw error;
-          unsupported++;
+          if (unsupportedRow) unsupported++;
+          else console.warn("[whatsapp-inbox-worker] unsupported status skipped because claim is no longer current", row.message_id);
           continue;
         }
 
