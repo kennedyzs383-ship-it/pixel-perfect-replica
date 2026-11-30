@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { createClient } from '@supabase/supabase-js';
+import type { WhatsAppChannelCredentials } from './cacador-whatsapp-mcp.server';
+import { callWhatsAppMcpTool, listWhatsAppMcpTools } from './cacador-whatsapp-mcp.server';
+import { CACADOR_DESKTOP_MCP_TOOLS, prepareCacadorDesktopTaskFromMcp } from './cacador-desktop-mcp.server';
 
 type McpServerConfig = { id: string; name: string; url: string; tokenEnv?: string; allowedTools: string[] };
 type JsonRpcResponse = { result?: { tools?: Array<{ name: string; description?: string; inputSchema?: unknown }>; content?: Array<{ type?: string; text?: string }>; isError?: boolean }; error?: { message?: string } };
@@ -60,12 +64,86 @@ export async function listCacadorMcpTools() {
       return { id: server.id, name: server.name, connected: true, tools };
     } catch { return { id: server.id, name: server.name, connected: false, tools: [] }; }
   }));
-  return results;
+  return [
+    { id: 'whatsapp-meta', name: 'WhatsApp Cloud API · MCP integrado', connected: true, tools: listWhatsAppMcpTools() },
+    { id: 'cacador-desktop', name: 'Controlo de aplicações desktop · agente local', connected: true, tools: CACADOR_DESKTOP_MCP_TOOLS },
+    ...results,
+  ];
 }
 
-const ToolCallSchema = z.object({ serverId: z.string().min(1).max(40), toolName: z.string().min(1).max(100), arguments: z.record(z.string(), z.unknown()).default({}) });
-export async function callCacadorMcpTool(input: unknown) {
+const ToolCallSchema = z.object({ serverId: z.string().min(1).max(40), toolName: z.string().min(1).max(100), channelId: z.string().uuid().optional(), arguments: z.record(z.string(), z.unknown()).default({}) });
+
+async function getOwnedWhatsAppChannelCredentials(channelId: string, ownerId: string): Promise<WhatsAppChannelCredentials> {
+  const url = process.env.SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION;
+  if (!url || !serviceRoleKey || !graphVersion || !/^v\d+\.\d+$/.test(graphVersion)) {
+    throw new Error('O executor MCP por canal não está configurado no servidor.');
+  }
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: channel, error } = await admin.from('whatsapp_business_channels')
+    .select('id, owner_id, phone_number_id, status')
+    .eq('id', channelId).eq('owner_id', ownerId).eq('status', 'active').maybeSingle();
+  if (error) throw new Error('Não foi possível validar o canal WhatsApp selecionado.');
+  if (!channel) throw new Error('O canal WhatsApp não pertence ao utilizador autenticado ou não está ativo.');
+  const { data: secret, error: secretError } = await admin.rpc('get_whatsapp_business_channel_secret', {
+    p_channel_id: channelId,
+    p_secret_kind: 'meta_access_token',
+  });
+  if (secretError || typeof secret !== 'string' || !secret) throw new Error('O canal selecionado não tem uma credencial Meta válida no Vault.');
+  return { accessToken: secret, phoneNumberId: channel.phone_number_id, graphVersion };
+}
+
+export async function executeCacadorMcpProposal(proposalId: string, ownerId: string) {
+  const url = process.env.SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRoleKey) throw new Error('A execução segura de propostas MCP não está configurada.');
+  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const now = new Date().toISOString();
+  const { data: proposal, error } = await admin.from('cacador_mcp_proposals')
+    .update({ status: 'executing', approved_at: now })
+    .eq('id', proposalId).eq('owner_id', ownerId).eq('status', 'pending')
+    .gt('expires_at', now)
+    .select('server_id, tool_name, arguments, channel_id')
+    .maybeSingle();
+  if (error) throw new Error('Não foi possível reservar a proposta para execução.');
+  if (!proposal) throw new Error('Proposta inexistente, expirada, já utilizada ou pertencente a outro proprietário.');
+  try {
+    const result = await callCacadorMcpTool({
+      serverId: proposal.server_id,
+      toolName: proposal.tool_name,
+      ...(proposal.channel_id ? { channelId: proposal.channel_id } : {}),
+      arguments: proposal.arguments,
+    }, { ownerId });
+    await admin.from('cacador_mcp_proposals').update({ status: result.isError ? 'failed' : 'executed', executed_at: new Date().toISOString() })
+      .eq('id', proposalId).eq('owner_id', ownerId).eq('status', 'executing');
+    return result;
+  } catch (error) {
+    await admin.from('cacador_mcp_proposals').update({ status: 'failed', executed_at: new Date().toISOString() })
+      .eq('id', proposalId).eq('owner_id', ownerId).eq('status', 'executing');
+    throw error;
+  }
+}
+
+export async function callCacadorMcpTool(input: unknown, context?: { ownerId?: string }) {
   const data = ToolCallSchema.parse(input);
+  if (data.serverId === 'cacador-desktop') {
+    if (!context?.ownerId) throw new Error('É necessário identificar o proprietário autenticado antes de preparar uma tarefa desktop.');
+    return prepareCacadorDesktopTaskFromMcp(data.arguments, context.ownerId);
+  }
+  if (data.serverId === 'whatsapp-meta') {
+    if (!context?.ownerId) throw new Error('É necessário identificar o proprietário autenticado antes de usar o WhatsApp MCP.');
+    let credentials: WhatsAppChannelCredentials | undefined;
+    if (data.channelId) {
+      credentials = await getOwnedWhatsAppChannelCredentials(data.channelId, context.ownerId);
+    } else {
+      const legacyOwnerId = process.env.WHATSAPP_OWNER_ID;
+      if (!legacyOwnerId || context.ownerId !== legacyOwnerId) {
+        throw new Error('Seleciona um canal WhatsApp Business teu; o número legado não está autorizado para este proprietário.');
+      }
+    }
+    return callWhatsAppMcpTool(data.toolName, data.arguments, credentials);
+  }
   const server = configuredServers().find(item => item.id === data.serverId);
   if (!server || !server.allowedTools.includes(data.toolName)) throw new Error('Esta ferramenta não está autorizada na configuração do Caçador.');
   return withMcp(server, async sessionId => {
