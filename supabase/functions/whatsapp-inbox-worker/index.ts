@@ -1,5 +1,4 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { inboxDraftStatusForProposals } from "../_shared/whatsapp-proposal-state.ts";
 
 type InboxRow = {
   id: string; owner_id: string; message_id: string; from_phone: string;
@@ -10,6 +9,12 @@ type ToolProposal = {
   id: string; serverId: string; serverName: string; toolName: string;
   description: string; arguments: Record<string, unknown>; status?: string;
 };
+
+function inboxDraftStatusForProposals(statuses: Array<string | null | undefined>): "pending_approval" | "approved" | "rejected" {
+  if (statuses.length === 0 || statuses.some(status => !status || status === "pending")) return "pending_approval";
+  if (statuses.every(status => status === "rejected" || status === "expired" || status === "failed")) return "rejected";
+  return "approved";
+}
 
 const SYSTEM_PROMPT = [
   "És o Caçador, assistente comercial da Nuvem. Responde em português natural de Angola.",
@@ -219,15 +224,16 @@ async function prepareDraft(message: string, context: string, customerPhone: str
 
 Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  const secret = Deno.env.get("CACADOR_WHATSAPP_WORKER_SECRET");
-  const supplied = request.headers.get("x-cacador-worker-secret") || "";
-  if (!secret || !constantTimeEqual(secret, supplied)) return json({ error: "Unauthorized" }, 401);
-
   const url = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !serviceKey) return json({ error: "Worker service credentials are not configured" }, 503);
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const supplied = request.headers.get("x-cacador-worker-secret") || "";
+  const { data: secret, error: secretError } = await admin.rpc("get_cacador_worker_secret");
+  if (secretError || typeof secret !== "string" || !constantTimeEqual(secret, supplied)) {
+    return json({ error: "Unauthorized" }, 401);
+  }
   const { data: channels, error: channelsError } = await admin.from("whatsapp_business_channels")
     .select("id,owner_id,phone_number_id,brain_provider,brain_model,brain_base_url")
     .eq("status", "active").order("created_at", { ascending: true }).limit(100);
